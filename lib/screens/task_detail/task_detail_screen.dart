@@ -1,0 +1,240 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/date_utils.dart';
+import '../../core/theme.dart';
+import '../../core/widgets.dart';
+import '../../models/day_record.dart';
+import '../../models/subtask.dart';
+import '../../models/task.dart';
+import '../../providers/records_provider.dart';
+import '../../providers/task_provider.dart';
+import '../../providers/timer_provider.dart';
+import '../add_task/add_task_screen.dart';
+import 'widgets/ringing_banner.dart';
+
+/// Today's checklist for one task: run each subtask's timer, then complete the task.
+class TaskDetailScreen extends ConsumerWidget {
+  const TaskDetailScreen({super.key, required this.taskId});
+
+  final int taskId;
+
+  Future<void> _delete(BuildContext context, WidgetRef ref, Task task) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete task?'),
+        content: Text('"${task.title}" and its history will be removed.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await ref.read(tasksProvider.notifier).remove(task);
+    if (context.mounted) Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final task = taskById(ref.watch(tasksProvider), taskId);
+    if (task == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(child: Text('This task no longer exists.')),
+      );
+    }
+
+    final now = DateTime.now();
+    final record = ref.watch(recordsProvider)[recordKey(task.id, now)] ??
+        const DayRecord();
+    final timer = ref.watch(timerProvider);
+    final dueToday = task.isScheduledOn(now);
+    final canComplete = dueToday && task.allSubtasksDone(record);
+
+    String? hint;
+    if (!dueToday) {
+      hint = 'This task is not scheduled for today.';
+    } else if (!record.done && !task.allSubtasksDone(record)) {
+      hint = 'Finish all subtasks to complete the task.';
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(task.title),
+        actions: [
+          IconButton(
+            tooltip: 'Edit',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => AddTaskScreen(existing: task),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Delete',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () => _delete(context, ref, task),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const RingingBanner(),
+          Panel(
+            child: Row(
+              children: [
+                const Icon(Icons.alarm, color: AppColors.blue),
+                const SizedBox(width: 12),
+                Text(task.timeLabel, style: theme.textTheme.titleLarge),
+                const Spacer(),
+                Text(task.repeatLabel,
+                    style: const TextStyle(color: AppColors.muted)),
+              ],
+            ),
+          ),
+          if (task.hasSubtasks) ...[
+            const SectionLabel('Subtasks'),
+            for (final sub in task.subtasks)
+              _SubtaskRow(
+                task: task,
+                sub: sub,
+                done: record.subtasksDone.contains(sub.id),
+                timer: timer,
+              ),
+          ],
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (hint != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(hint,
+                      style: const TextStyle(color: AppColors.muted)),
+                ),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52)),
+                icon: Icon(record.done ? Icons.check_circle : Icons.check),
+                label: Text(record.done ? 'Completed today' : 'Mark task complete'),
+                onPressed: (!record.done && canComplete)
+                    ? () async {
+                        await ref
+                            .read(recordsProvider.notifier)
+                            .setDone(task, true);
+                        if (context.mounted) Navigator.of(context).pop();
+                      }
+                    : null,
+              ),
+              if (record.done)
+                TextButton(
+                  onPressed: () =>
+                      ref.read(recordsProvider.notifier).setDone(task, false),
+                  child: const Text('Undo'),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SubtaskRow extends ConsumerWidget {
+  const _SubtaskRow({
+    required this.task,
+    required this.sub,
+    required this.done,
+    required this.timer,
+  });
+
+  final Task task;
+  final Subtask sub;
+  final bool done;
+  final TimerState timer;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final running =
+        timer.active?.taskId == task.id && timer.active?.subtaskId == sub.id;
+    final otherRunning = timer.active != null && !running;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Panel(
+        padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
+        // Plain subtasks can be ticked by tapping anywhere on the row.
+        onTap: sub.hasTimer
+            ? null
+            : () => ref
+                .read(recordsProvider.notifier)
+                .setSubtask(task, sub.id, !done),
+        child: Row(
+          children: [
+            Checkbox(
+              value: done,
+              onChanged: running
+                  ? null
+                  : (v) => ref
+                      .read(recordsProvider.notifier)
+                      .setSubtask(task, sub.id, v ?? false),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    sub.name,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      decoration: done ? TextDecoration.lineThrough : null,
+                    ),
+                  ),
+                  if (sub.hasTimer) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      running
+                          ? '${formatDuration(timer.remaining)} left'
+                          : formatDuration(sub.seconds),
+                      style: running
+                          ? theme.textTheme.titleMedium
+                              ?.copyWith(color: AppColors.blue)
+                          : const TextStyle(color: AppColors.muted),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (running)
+              FilledButton.tonal(
+                onPressed: ref.read(timerProvider.notifier).stop,
+                child: const Text('Stop'),
+              )
+            else if (sub.hasTimer)
+              OutlinedButton(
+                onPressed: (done || otherRunning)
+                    ? null
+                    : () => ref.read(timerProvider.notifier).start(task, sub),
+                child: const Text('Start'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

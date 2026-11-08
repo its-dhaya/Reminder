@@ -1,0 +1,32 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../models/task.dart';
+import 'records_provider.dart';
+import 'services_provider.dart';
+
+final tasksProvider =
+    NotifierProvider<TasksNotifier, List<Task>>(TasksNotifier.new);
+
+class TasksNotifier extends Notifier<List<Task>> {
+  @override
+  List<Task> build() => ref.read(storageProvider).loadTasks();
+
+  Future<int> newId() => ref.read(storageProvider).nextId();
+
+  /// Adds a new task or replaces the one with the same id, then (re)schedules its alarms.
+  Future<void> save(Task task) async {
+    final exists = state.any((t) => t.id == task.id);
+    state = exists
+        ? [for (final t in state) t.id == task.id ? task : t]
+        : [...state, task];
+    await ref.read(storageProvider).saveTasks(state);
+    await ref.read(alarmServiceProvider).scheduleTask(task);
+  }
+
+  Future<void> remove(Task task) async {
+    state = state.where((t) => t.id != task.id).toList();
+    await ref.read(storageProvider).saveTasks(state);
+    await ref.read(alarmServiceProvider).removeTask(task.id);
+    await ref.read(recordsProvider.notifier).clearTask(task.id);
+  }
+}
