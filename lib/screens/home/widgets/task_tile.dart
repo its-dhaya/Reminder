@@ -57,7 +57,7 @@ class TaskTile extends ConsumerWidget {
               },
               child: Icon(
                 done ? Icons.check_circle : Icons.radio_button_unchecked,
-                color: done ? AppColors.blue : AppColors.muted,
+                color: done ? context.pal.accent : context.pal.muted,
                 size: 28,
               ),
             ),
@@ -69,7 +69,7 @@ class TaskTile extends ConsumerWidget {
                   Text(
                     task.title,
                     style: theme.textTheme.titleMedium?.copyWith(
-                      color: dueToday ? null : AppColors.muted,
+                      color: dueToday ? null : context.pal.muted,
                       decoration: done ? TextDecoration.lineThrough : null,
                     ),
                   ),
@@ -77,12 +77,12 @@ class TaskTile extends ConsumerWidget {
                   Text(
                     details.toString(),
                     style: theme.textTheme.bodySmall
-                        ?.copyWith(color: AppColors.muted),
+                        ?.copyWith(color: context.pal.muted),
                   ),
                 ],
               ),
             ),
-            const Icon(Icons.chevron_right, color: AppColors.muted),
+            Icon(Icons.chevron_right, color: context.pal.muted),
           ],
         ),
       ),

@@ -44,8 +44,7 @@ class _HabitCalendarState extends State<HabitCalendar> {
           day: day,
           status: statusOn(widget.task, widget.records,
               DateTime(_month.year, _month.month, day), today),
-          isToday: dateOnly(today) ==
-              DateTime(_month.year, _month.month, day),
+          isToday: dateOnly(today) == DateTime(_month.year, _month.month, day),
         ),
     ];
 
@@ -78,7 +77,7 @@ class _HabitCalendarState extends State<HabitCalendar> {
                 child: Text(
                   d.substring(0, 1),
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: AppColors.muted),
+                  style: TextStyle(color: context.pal.muted),
                 ),
               ),
           ],
@@ -93,10 +92,10 @@ class _HabitCalendarState extends State<HabitCalendar> {
           children: cells,
         ),
         const SizedBox(height: 16),
-        const Row(
+        Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            _LegendDot(color: AppColors.blue, label: 'Done'),
+            _LegendDot(color: context.pal.accent, label: 'Done'),
             SizedBox(width: 20),
             _LegendDot(color: AppColors.missed, label: 'Missed'),
           ],
@@ -120,10 +119,10 @@ class _DayCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Color? fill;
-    Color textColor = AppColors.muted;
+    Color textColor = context.pal.muted;
     switch (status) {
       case DayStatus.done:
-        fill = AppColors.blue;
+        fill = context.pal.accent;
         textColor = Colors.white;
       case DayStatus.missed:
         fill = AppColors.missedSoft;
@@ -140,7 +139,8 @@ class _DayCell extends StatelessWidget {
       decoration: BoxDecoration(
         color: fill,
         shape: BoxShape.circle,
-        border: isToday ? Border.all(color: AppColors.blue, width: 1.5) : null,
+        border:
+            isToday ? Border.all(color: context.pal.accent, width: 1.5) : null,
       ),
       child: Text('$day', style: TextStyle(color: textColor)),
     );
@@ -163,7 +163,7 @@ class _LegendDot extends StatelessWidget {
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 6),
-        Text(label, style: const TextStyle(color: AppColors.muted)),
+        Text(label, style: TextStyle(color: context.pal.muted)),
       ],
     );
   }

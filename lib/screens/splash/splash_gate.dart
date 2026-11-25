@@ -50,7 +50,7 @@ class _Splash extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: context.pal.bg,
       body: Center(
         child: Image.asset('assets/icon/icon.png', width: 128, height: 128),
       ),

@@ -11,7 +11,20 @@ Future<void> main() async {
 
   final storage = await StorageService.open();
   final alarms = AlarmService();
-  await alarms.init(onPayload: openPayload);
+
+  // The container is created up front so notification buttons (Done / Snooze)
+  // can use the same providers as the screens.
+  final container = ProviderContainer(
+    overrides: [
+      storageProvider.overrideWithValue(storage),
+      alarmServiceProvider.overrideWithValue(alarms),
+    ],
+  );
+
+  await alarms.init(
+    onResponse: (payload, actionId) =>
+        handleNotification(container, payload, actionId),
+  );
 
   // Once after an update: drop old alarms and rebuild them with the current scheme.
   const alarmSchema = 2;
@@ -20,21 +33,19 @@ Future<void> main() async {
     await storage.setAlarmSchema(alarmSchema);
   }
 
-  // If an alarm started the app (e.g. from the lock screen), open its page first.
-  final launchPayload = await alarms.launchPayload();
+  // If an alarm started the app (e.g. from the lock screen), handle it first.
+  final launch = await alarms.launchResponse();
 
   runApp(
-    ProviderScope(
-      overrides: [
-        storageProvider.overrideWithValue(storage),
-        alarmServiceProvider.overrideWithValue(alarms),
-      ],
+    UncontrolledProviderScope(
+      container: container,
       child: const ReminderApp(),
     ),
   );
 
-  if (launchPayload != null) {
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => openPayload(launchPayload));
+  if (launch != null) {
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => handleNotification(container, launch.payload, launch.actionId),
+    );
   }
 }

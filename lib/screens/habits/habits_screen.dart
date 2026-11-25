@@ -28,9 +28,9 @@ class _HabitsScreenState extends ConsumerState<HabitsScreen> {
     if (tasks.isEmpty) {
       return Scaffold(
         appBar: AppBar(title: const Text('Habits')),
-        body: const Center(
+        body: Center(
           child: Text('Add a task to start tracking.',
-              style: TextStyle(color: AppColors.muted)),
+              style: TextStyle(color: context.pal.muted)),
         ),
       );
     }
@@ -62,7 +62,7 @@ class _HabitsScreenState extends ConsumerState<HabitsScreen> {
                   icon: Icons.local_fire_department_outlined,
                   value: stats.current,
                   label: 'Current streak',
-                  color: AppColors.blue,
+                  color: context.pal.accent,
                 ),
               ),
               const SizedBox(width: 10),
@@ -71,7 +71,7 @@ class _HabitsScreenState extends ConsumerState<HabitsScreen> {
                   icon: Icons.emoji_events_outlined,
                   value: stats.best,
                   label: 'Best streak',
-                  color: AppColors.blue,
+                  color: context.pal.accent,
                 ),
               ),
               const SizedBox(width: 10),
@@ -129,7 +129,7 @@ class _StatTile extends StatelessWidget {
           Text(label,
               textAlign: TextAlign.center,
               style: theme.textTheme.bodySmall
-                  ?.copyWith(color: AppColors.muted)),
+                  ?.copyWith(color: context.pal.muted)),
         ],
       ),
     );

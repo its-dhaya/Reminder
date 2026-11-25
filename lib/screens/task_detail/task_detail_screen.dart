@@ -94,12 +94,12 @@ class TaskDetailScreen extends ConsumerWidget {
           Panel(
             child: Row(
               children: [
-                const Icon(Icons.alarm, color: AppColors.blue),
+                Icon(Icons.alarm, color: context.pal.accent),
                 const SizedBox(width: 12),
                 Text(task.timeLabel, style: theme.textTheme.titleLarge),
                 const Spacer(),
                 Text(task.repeatLabel,
-                    style: const TextStyle(color: AppColors.muted)),
+                    style: TextStyle(color: context.pal.muted)),
               ],
             ),
           ),
@@ -124,14 +124,14 @@ class TaskDetailScreen extends ConsumerWidget {
               if (hint != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(hint,
-                      style: const TextStyle(color: AppColors.muted)),
+                  child: Text(hint, style: TextStyle(color: context.pal.muted)),
                 ),
               FilledButton.icon(
                 style: FilledButton.styleFrom(
                     minimumSize: const Size.fromHeight(52)),
                 icon: Icon(record.done ? Icons.check_circle : Icons.check),
-                label: Text(record.done ? 'Completed today' : 'Mark task complete'),
+                label: Text(
+                    record.done ? 'Completed today' : 'Mark task complete'),
                 onPressed: (!record.done && canComplete)
                     ? () async {
                         await ref
@@ -213,8 +213,8 @@ class _SubtaskRow extends ConsumerWidget {
                           : formatDuration(sub.seconds),
                       style: running
                           ? theme.textTheme.titleMedium
-                              ?.copyWith(color: AppColors.blue)
-                          : const TextStyle(color: AppColors.muted),
+                              ?.copyWith(color: context.pal.accent)
+                          : TextStyle(color: context.pal.muted),
                     ),
                   ],
                 ],

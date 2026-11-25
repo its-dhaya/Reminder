@@ -130,6 +130,17 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen> {
     }
   }
 
+  /// Sets the time to "now + [minutes]". For a new task it also becomes a
+  /// one-time task, since a quick reminder is not meant to repeat.
+  void _setIn(int minutes) {
+    final t = DateTime.now().add(Duration(minutes: minutes));
+    setState(() {
+      _time = TimeOfDay.fromDateTime(t);
+      _date = dateOnly(t);
+      if (widget.existing == null) _repeat = Repeat.once;
+    });
+  }
+
   /// Rings the chosen sound in a moment, using the same path as a real alarm.
   Future<void> _testSound() async {
     await AlarmSound.schedule(
@@ -213,14 +224,26 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen> {
             onTap: _pickTime,
             child: Row(
               children: [
-                const Icon(Icons.access_time, color: AppColors.blue),
+                Icon(Icons.access_time, color: context.pal.accent),
                 const SizedBox(width: 12),
                 Text(formatClock(_time.hour, _time.minute),
                     style: theme.textTheme.headlineSmall),
                 const Spacer(),
-                const Text('Time', style: TextStyle(color: AppColors.muted)),
+                Text('Time', style: TextStyle(color: context.pal.muted)),
               ],
             ),
+          ),
+          const SizedBox(height: 10),
+          // Quick "in X minutes" buttons for urgent reminders.
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final m in const [5, 15, 30, 60])
+                ActionChip(
+                  label: Text(m < 60 ? '+$m min' : '+1 hr'),
+                  onPressed: () => _setIn(m),
+                ),
+            ],
           ),
           const SectionLabel('Repeat'),
           SegmentedButton<Repeat>(
@@ -238,7 +261,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen> {
               onTap: _pickDate,
               child: Row(
                 children: [
-                  const Icon(Icons.event, color: AppColors.blue),
+                  Icon(Icons.event, color: context.pal.accent),
                   const SizedBox(width: 12),
                   Text(
                       '${_date.day} ${monthNames[_date.month - 1]} ${_date.year}',
@@ -269,7 +292,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen> {
             onTap: _chooseSound,
             child: Row(
               children: [
-                const Icon(Icons.music_note, color: AppColors.blue),
+                Icon(Icons.music_note, color: context.pal.accent),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -281,12 +304,12 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen> {
                         _soundName ?? 'Default alarm sound',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: AppColors.muted),
+                        style: TextStyle(color: context.pal.muted),
                       ),
                     ],
                   ),
                 ),
-                const Icon(Icons.chevron_right, color: AppColors.muted),
+                Icon(Icons.chevron_right, color: context.pal.muted),
               ],
             ),
           ),
@@ -326,7 +349,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen> {
                         _subtasks[i].hasTimer
                             ? formatDuration(_subtasks[i].seconds)
                             : 'No timer',
-                        style: const TextStyle(color: AppColors.muted)),
+                        style: TextStyle(color: context.pal.muted)),
                     IconButton(
                       tooltip: 'Remove',
                       icon: const Icon(Icons.close, size: 20),

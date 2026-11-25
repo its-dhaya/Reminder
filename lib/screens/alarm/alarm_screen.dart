@@ -114,7 +114,7 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
             child: Column(
               children: [
                 const Spacer(),
-                const Icon(Icons.alarm, size: 64, color: AppColors.blue),
+                Icon(Icons.alarm, size: 64, color: context.pal.accent),
                 const SizedBox(height: 16),
                 Text(task.timeLabel,
                     style: theme.textTheme.displayMedium
@@ -126,7 +126,7 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
                 if (task.hasSubtasks) ...[
                   const SizedBox(height: 8),
                   Text('${task.subtasks.length} subtasks to finish',
-                      style: const TextStyle(color: AppColors.muted)),
+                      style: TextStyle(color: context.pal.muted)),
                 ],
                 const Spacer(),
                 // 1. Done

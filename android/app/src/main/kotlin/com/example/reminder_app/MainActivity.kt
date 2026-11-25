@@ -4,23 +4,29 @@ package com.example.reminder_app
 
 import android.app.Activity
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var pending: MethodChannel.Result? = null
+    private var pendingContent: String = ""
 
     companion object {
         private const val REQ_SYSTEM = 7101
         private const val REQ_FILE = 7102
+        private const val REQ_SAVE = 7103
+        private const val REQ_OPEN = 7104
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -56,7 +62,29 @@ class MainActivity : FlutterActivity() {
                     return@setMethodCallHandler
                 }
 
-                // ---- pickers ----
+                // ---- device helpers ----
+                if (call.method == "batteryRestricted") {
+                    val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                    result.success(!pm.isIgnoringBatteryOptimizations(packageName))
+                    return@setMethodCallHandler
+                }
+                if (call.method == "openBatterySettings") {
+                    openBatterySettings()
+                    result.success(null)
+                    return@setMethodCallHandler
+                }
+                if (call.method == "openFullScreenSettings") {
+                    openFullScreenSettings()
+                    result.success(null)
+                    return@setMethodCallHandler
+                }
+                if (call.method == "toBack") {
+                    moveTaskToBack(true)
+                    result.success(null)
+                    return@setMethodCallHandler
+                }
+
+                // ---- pickers and file save / open (one at a time) ----
                 if (pending != null) {
                     result.error("busy", "A picker is already open", null)
                     return@setMethodCallHandler
@@ -87,15 +115,74 @@ class MainActivity : FlutterActivity() {
                         }
                         startActivityForResult(intent, REQ_FILE)
                     }
+                    "saveFile" -> {
+                        pending = result
+                        pendingContent = call.argument<String>("content") ?: ""
+                        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "application/json"
+                            putExtra(
+                                Intent.EXTRA_TITLE,
+                                call.argument<String>("name") ?: "reminder-backup.json"
+                            )
+                        }
+                        startActivityForResult(intent, REQ_SAVE)
+                    }
+                    "openFile" -> {
+                        pending = result
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                        }
+                        startActivityForResult(intent, REQ_OPEN)
+                    }
                     else -> result.notImplemented()
                 }
             }
     }
 
+    /** Asks to exempt the app from battery optimisation; falls back to the settings lists. */
+    private fun openBatterySettings() {
+        val pkg = Uri.parse("package:$packageName")
+        val attempts = listOf(
+            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg),
+            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)
+        )
+        for (intent in attempts) {
+            try {
+                startActivity(intent)
+                return
+            } catch (e: Exception) {
+                // try the next one
+            }
+        }
+    }
+
+    /** Android 14+: "Allow full-screen notifications" page; otherwise the app's info page. */
+    private fun openFullScreenSettings() {
+        val pkg = Uri.parse("package:$packageName")
+        val attempts = mutableListOf<Intent>()
+        if (Build.VERSION.SDK_INT >= 34) {
+            attempts.add(Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT", pkg))
+        }
+        attempts.add(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
+        for (intent in attempts) {
+            try {
+                startActivity(intent)
+                return
+            } catch (e: Exception) {
+                // try the next one
+            }
+        }
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQ_SYSTEM && requestCode != REQ_FILE) return
+        if (requestCode != REQ_SYSTEM && requestCode != REQ_FILE &&
+            requestCode != REQ_SAVE && requestCode != REQ_OPEN
+        ) return
         val result = pending ?: return
         pending = null
 
@@ -104,24 +191,50 @@ class MainActivity : FlutterActivity() {
             return
         }
         try {
-            if (requestCode == REQ_SYSTEM) {
-                val uri = pickedUri(data)
-                if (uri == null) {
-                    result.success(null)
-                    return
+            when (requestCode) {
+                REQ_SYSTEM -> {
+                    val uri = pickedUri(data)
+                    if (uri == null) {
+                        result.success(null)
+                        return
+                    }
+                    val title = RingtoneManager.getRingtone(this, uri)?.getTitle(this) ?: "Ringtone"
+                    result.success(mapOf("uri" to uri.toString(), "name" to title))
                 }
-                val title = RingtoneManager.getRingtone(this, uri)?.getTitle(this) ?: "Ringtone"
-                result.success(mapOf("uri" to uri.toString(), "name" to title))
-            } else {
-                val source = data.data
-                if (source == null) {
-                    result.success(null)
-                    return
+                REQ_FILE -> {
+                    val source = data.data
+                    if (source == null) {
+                        result.success(null)
+                        return
+                    }
+                    result.success(importToAlarms(source))
                 }
-                result.success(importToAlarms(source))
+                REQ_SAVE -> {
+                    val target = data.data
+                    if (target == null) {
+                        result.success(null)
+                        return
+                    }
+                    contentResolver.openOutputStream(target, "wt")?.use {
+                        it.write(pendingContent.toByteArray(Charsets.UTF_8))
+                    } ?: throw IllegalStateException("Could not write the backup file")
+                    pendingContent = ""
+                    result.success(true)
+                }
+                REQ_OPEN -> {
+                    val source = data.data
+                    if (source == null) {
+                        result.success(null)
+                        return
+                    }
+                    val text = contentResolver.openInputStream(source)
+                        ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: throw IllegalStateException("Could not read the file")
+                    result.success(text)
+                }
             }
         } catch (e: Exception) {
-            result.error("failed", e.message ?: "Could not use that sound", null)
+            result.error("failed", e.message ?: "That did not work", null)
         }
     }
 

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -22,6 +23,55 @@ class StorageService {
   int get alarmSchema => _prefs.getInt(_schemaKey) ?? 0;
 
   Future<void> setAlarmSchema(int value) => _prefs.setInt(_schemaKey, value);
+
+  // ---- settings ----
+  String? get themeId => _prefs.getString('theme');
+
+  Future<void> setThemeId(String id) => _prefs.setString('theme', id);
+
+  bool get batteryPromptShown =>
+      _prefs.getBool('battery_prompt_shown') ?? false;
+
+  Future<void> setBatteryPromptShown(bool value) =>
+      _prefs.setBool('battery_prompt_shown', value);
+
+  // ---- backup / restore ----
+
+  /// Everything (tasks + daily history) as one JSON string.
+  String exportAll() => jsonEncode({
+        'app': 'reminder',
+        'version': 1,
+        'exportedAt': DateTime.now().toIso8601String(),
+        'lastId': _prefs.getInt(_idKey) ?? 0,
+        'tasks': loadTasks().map((t) => t.toJson()).toList(),
+        'records': loadRecords().map((k, v) => MapEntry(k, v.toJson())),
+      });
+
+  /// Replaces all tasks and history with a backup. Throws if the text is not a
+  /// valid backup, before anything is changed. Returns the number of tasks.
+  Future<int> importAll(String raw) async {
+    final data = jsonDecode(raw);
+    if (data is! Map<String, dynamic> || data['app'] != 'reminder') {
+      throw const FormatException('Not a Reminder backup');
+    }
+    final tasks = (data['tasks'] as List)
+        .map((e) => Task.fromJson(e as Map<String, dynamic>))
+        .toList();
+    final records = (data['records'] as Map<String, dynamic>).map(
+        (k, v) => MapEntry(k, DayRecord.fromJson(v as Map<String, dynamic>)));
+
+    var lastId =
+        math.max((data['lastId'] as int?) ?? 0, _prefs.getInt(_idKey) ?? 0);
+    for (final t in tasks) {
+      lastId = math.max(lastId, t.id);
+    }
+
+    await saveTasks(tasks);
+    await saveRecords(records);
+    await saveTimer(null);
+    await _prefs.setInt(_idKey, lastId);
+    return tasks.length;
+  }
 
   static Future<StorageService> open() async =>
       StorageService(await SharedPreferences.getInstance());

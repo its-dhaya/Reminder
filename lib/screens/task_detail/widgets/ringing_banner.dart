@@ -27,10 +27,10 @@ class RingingBanner extends ConsumerWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Panel(
-        color: AppColors.blueSoft,
+        color: context.pal.accentSoft,
         child: Row(
           children: [
-            const Icon(Icons.alarm_on, color: AppColors.blue),
+            Icon(Icons.alarm_on, color: context.pal.accent),
             const SizedBox(width: 12),
             Expanded(
               child: Text(

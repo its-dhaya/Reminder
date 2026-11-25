@@ -8,7 +8,8 @@ import '../models/subtask.dart';
 import '../models/task.dart';
 import 'ringtone_picker.dart';
 
-typedef PayloadHandler = void Function(String payload);
+/// [actionId] is 'done' or 'snooze' when a notification button was tapped, else null.
+typedef ResponseHandler = void Function(String payload, String? actionId);
 
 /// Every alarm has two parts that fire at the same time:
 ///  1. a silent full-screen notification (opens the alarm page over the lock screen)
@@ -34,7 +35,7 @@ class AlarmService {
 
   // ---------------------------------------------------------------- setup
 
-  Future<void> init({required PayloadHandler onPayload}) async {
+  Future<void> init({required ResponseHandler onResponse}) async {
     tzdata.initializeTimeZones();
     try {
       final name = await FlutterTimezone.getLocalTimezone();
@@ -49,16 +50,28 @@ class AlarmService {
       ),
       onDidReceiveNotificationResponse: (response) {
         final payload = response.payload;
-        if (payload != null) onPayload(payload);
+        final action = response.actionId;
+        if (payload != null) {
+          onResponse(
+              payload, (action == null || action.isEmpty) ? null : action);
+        }
       },
     );
   }
 
-  /// Payload of the alarm that cold-started the app, if any.
-  Future<String?> launchPayload() async {
+  /// The alarm (and tapped button, if any) that cold-started the app.
+  Future<({String payload, String? actionId})?> launchResponse() async {
     final details = await _plugin.getNotificationAppLaunchDetails();
     if (details?.didNotificationLaunchApp ?? false) {
-      return details!.notificationResponse?.payload;
+      final response = details!.notificationResponse;
+      final payload = response?.payload;
+      if (payload != null) {
+        final action = response?.actionId;
+        return (
+          payload: payload,
+          actionId: (action == null || action.isEmpty) ? null : action,
+        );
+      }
     }
     return null;
   }
@@ -200,7 +213,8 @@ class AlarmService {
   }
 
   /// Silent on purpose: the sound is played by the native alarm (see class doc).
-  NotificationDetails _details(Task task) => NotificationDetails(
+  NotificationDetails _details(Task task, {bool withActions = false}) =>
+      NotificationDetails(
         android: AndroidNotificationDetails(
           'task_alarms_silent',
           'Task alarms',
@@ -216,6 +230,15 @@ class AlarmService {
           autoCancel: false,
           // Disappears by itself after this task's ring duration.
           timeoutAfter: task.ringSeconds * 1000,
+          // Buttons on the pop-up, so a task can be handled without opening the app.
+          actions: withActions
+              ? const [
+                  AndroidNotificationAction('snooze', 'Snooze 5 min',
+                      showsUserInterface: true),
+                  AndroidNotificationAction('done', 'Done',
+                      showsUserInterface: true),
+                ]
+              : null,
         ),
       );
 
@@ -243,7 +266,7 @@ class AlarmService {
           title,
           body,
           when,
-          _details(task),
+          _details(task, withActions: payload.startsWith('alarm:')),
           androidScheduleMode: mode,
           uiLocalNotificationDateInterpretation:
               UILocalNotificationDateInterpretation.absoluteTime,

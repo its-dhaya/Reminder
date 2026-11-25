@@ -8,19 +8,20 @@ class Panel extends StatelessWidget {
     super.key,
     required this.child,
     this.onTap,
-    this.color = AppColors.surface,
+    this.color,
     this.padding = const EdgeInsets.all(16),
   });
 
   final Widget child;
   final VoidCallback? onTap;
-  final Color color;
+  /// null = the theme's card colour.
+  final Color? color;
   final EdgeInsets padding;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: color,
+      color: color ?? context.pal.surface,
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -43,7 +44,7 @@ class SectionLabel extends StatelessWidget {
       child: Text(
         text.toUpperCase(),
         style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              color: AppColors.muted,
+              color: context.pal.muted,
               letterSpacing: 1.2,
             ),
       ),
