@@ -33,6 +33,9 @@ Future<void> main() async {
     await storage.setAlarmSchema(alarmSchema);
   }
 
+  // Keep the next monthly / yearly events scheduled.
+  await alarms.refreshDated(storage.loadTasks());
+
   // If an alarm started the app (e.g. from the lock screen), handle it first.
   final launch = await alarms.launchResponse();
 

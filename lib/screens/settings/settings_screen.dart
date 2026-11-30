@@ -5,6 +5,7 @@ import '../../core/date_utils.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../providers/records_provider.dart';
+import '../../providers/settings_provider.dart';
 import '../../providers/services_provider.dart';
 import '../../providers/task_provider.dart';
 import '../../providers/theme_provider.dart';
@@ -48,8 +49,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   }
 
   void _toast(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
   // ------------------------------------------------------------------ backup
@@ -122,6 +122,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final currentId = ref.watch(themeProvider);
+    final settings = ref.watch(settingsProvider);
     final restricted = _batteryRestricted;
 
     return Scaffold(
@@ -141,6 +142,55 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   onTap: () => ref.read(themeProvider.notifier).select(p.id),
                 ),
             ],
+          ),
+          const SectionLabel('Accent colour'),
+          Panel(
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                _AccentDot(
+                  color: null,
+                  selected: settings.accent == null,
+                  onTap: () => ref.read(settingsProvider.notifier).setAccent(null),
+                ),
+                for (final c in _accentChoices)
+                  _AccentDot(
+                    color: c,
+                    selected: settings.accent?.value == c.value,
+                    onTap: () => ref.read(settingsProvider.notifier).setAccent(c),
+                  ),
+              ],
+            ),
+          ),
+          const SectionLabel('Display'),
+          Panel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Text size', style: theme.textTheme.titleSmall),
+                const SizedBox(height: 10),
+                SegmentedButton<double>(
+                  segments: const [
+                    ButtonSegment(value: 0.9, label: Text('Small')),
+                    ButtonSegment(value: 1.0, label: Text('Normal')),
+                    ButtonSegment(value: 1.15, label: Text('Large')),
+                  ],
+                  selected: {settings.textScale},
+                  onSelectionChanged: (s) =>
+                      ref.read(settingsProvider.notifier).setTextScale(s.first),
+                ),
+                const SizedBox(height: 6),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Vibration feedback'),
+                  subtitle: const Text('A light tap when you tick, swipe or switch tabs'),
+                  value: settings.haptics,
+                  onChanged: (v) =>
+                      ref.read(settingsProvider.notifier).setHaptics(v),
+                ),
+              ],
+            ),
           ),
           const SectionLabel('Backup'),
           Panel(
@@ -232,6 +282,58 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+const _accentChoices = <Color>[
+  Color(0xFF3B82F6),
+  Color(0xFF22D3EE),
+  Color(0xFF2DD4BF),
+  Color(0xFF22C55E),
+  Color(0xFFEAB308),
+  Color(0xFFF97316),
+  Color(0xFFEC4899),
+  Color(0xFFA855F7),
+  Color(0xFF6366F1),
+  Color(0xFFF43F5E),
+];
+
+/// A colour dot. [color] null = "use the theme's own accent".
+class _AccentDot extends StatelessWidget {
+  const _AccentDot({required this.color, required this.selected, required this.onTap});
+
+  final Color? color;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = context.pal.muted;
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        width: 42,
+        height: 42,
+        decoration: BoxDecoration(
+          color: color,
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: selected ? context.pal.accent : muted.withAlpha(90),
+            width: selected ? 3 : 1,
+          ),
+        ),
+        child: color == null
+            ? Icon(Icons.auto_awesome, size: 18, color: muted)
+            : (selected
+                ? Icon(Icons.check,
+                    size: 20,
+                    color: color!.computeLuminance() > 0.5
+                        ? Colors.black
+                        : Colors.white)
+                : null),
       ),
     );
   }

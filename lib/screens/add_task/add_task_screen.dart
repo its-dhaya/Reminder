@@ -13,9 +13,12 @@ import 'subtask_dialog.dart';
 
 /// Create a task, or edit [existing].
 class AddTaskScreen extends ConsumerStatefulWidget {
-  const AddTaskScreen({super.key, this.existing});
+  const AddTaskScreen({super.key, this.existing, this.initialDate});
 
   final Task? existing;
+
+  /// Opens a new task as a one-time task on this day (used by the calendar).
+  final DateTime? initialDate;
 
   @override
   ConsumerState<AddTaskScreen> createState() => _AddTaskScreenState();
@@ -41,9 +44,10 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen> {
     _title = TextEditingController(text: t?.title ?? '');
     _time =
         t == null ? TimeOfDay.now() : TimeOfDay(hour: t.hour, minute: t.minute);
-    _repeat = t?.repeat ?? Repeat.daily;
+    _repeat =
+        t?.repeat ?? (widget.initialDate != null ? Repeat.once : Repeat.daily);
     _days = {...?t?.days};
-    _date = t?.date ?? dateOnly(DateTime.now());
+    _date = t?.date ?? dateOnly(widget.initialDate ?? DateTime.now());
     _subtasks = [...?t?.subtasks];
     _soundUri = t?.soundUri;
     _soundName = t?.soundName;

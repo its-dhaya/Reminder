@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/date_utils.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../models/day_record.dart';
@@ -64,6 +65,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (open == true) await DeviceBridge.openBatterySettings();
   }
 
+  String _greeting() {
+    final h = DateTime.now().hour;
+    if (h < 12) return 'Good morning';
+    if (h < 17) return 'Good afternoon';
+    return 'Good evening';
+  }
+
   int _byTime(Task a, Task b) =>
       (a.hour * 60 + a.minute).compareTo(b.hour * 60 + b.minute);
 
@@ -75,7 +83,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     final today = tasks.where((t) => t.isScheduledOn(now)).toList()
       ..sort(_byTime);
-    final other = tasks.where((t) => !t.isScheduledOn(now)).toList()
+    final other = tasks.where((t) => !t.isEvent && !t.isScheduledOn(now)).toList()
       ..sort(_byTime);
 
     return Scaffold(
@@ -111,11 +119,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
               children: [
                 const RingingBanner(),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_greeting(),
+                          style: Theme.of(context)
+                              .textTheme
+                              .headlineMedium
+                              ?.copyWith(fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${weekdayShort[now.weekday - 1]}, ${now.day} ${monthNames[now.month - 1]}',
+                        style: TextStyle(color: context.pal.muted),
+                      ),
+                    ],
+                  ),
+                ),
                 if (today.isNotEmpty)
                   _ProgressCard(
                     done: today
-                        .where(
-                            (t) => records[recordKey(t.id, now)]?.done ?? false)
+                        .where((t) => records[recordKey(t.id, now)]?.done ?? false)
                         .length,
                     total: today.length,
                   ),
@@ -126,18 +151,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     child: Text('Nothing scheduled today.',
                         style: TextStyle(color: context.pal.muted)),
                   ),
-                for (final t in today)
-                  TaskTile(
-                    task: t,
-                    record: records[recordKey(t.id, now)] ?? const DayRecord(),
-                    dueToday: true,
+                for (var i = 0; i < today.length; i++)
+                  FadeSlideIn(
+                    key: ValueKey('today-${today[i].id}'),
+                    index: i,
+                    child: TaskTile(
+                      task: today[i],
+                      record:
+                          records[recordKey(today[i].id, now)] ?? const DayRecord(),
+                      dueToday: true,
+                    ),
                   ),
                 if (other.isNotEmpty) const SectionLabel('Other days'),
-                for (final t in other)
-                  TaskTile(
-                    task: t,
-                    record: const DayRecord(),
-                    dueToday: false,
+                for (var i = 0; i < other.length; i++)
+                  FadeSlideIn(
+                    key: ValueKey('other-${other[i].id}'),
+                    index: i,
+                    child: TaskTile(
+                      task: other[i],
+                      record: const DayRecord(),
+                      dueToday: false,
+                    ),
                   ),
               ],
             ),
@@ -156,32 +190,55 @@ class _ProgressCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final fraction = total == 0 ? 0.0 : done / total;
-    return Panel(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text(
-                done == total ? 'All done for today' : '$done of $total done',
-                style: theme.textTheme.titleMedium,
-              ),
-              const Spacer(),
-              Text('${(fraction * 100).round()}%',
-                  style: TextStyle(color: context.pal.accent)),
-            ],
-          ),
-          const SizedBox(height: 12),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: LinearProgressIndicator(
-              value: fraction,
-              minHeight: 8,
-              backgroundColor: context.pal.bg,
-              color: context.pal.accent,
+    // The bar and the percentage glide to the new value whenever it changes.
+    return ConfettiBurst(
+      play: total > 0 && done == total,
+      child: TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: fraction),
+      duration: const Duration(milliseconds: 700),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, _) => Panel(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 300),
+                  transitionBuilder: (child, anim) =>
+                      ScaleTransition(scale: anim, child: child),
+                  child: done == total
+                      ? Padding(
+                          key: const ValueKey('all'),
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Icon(Icons.celebration,
+                              size: 22, color: context.pal.accent),
+                        )
+                      : const SizedBox.shrink(key: ValueKey('none')),
+                ),
+                Text(
+                  done == total ? 'All done for today' : '$done of $total done',
+                  style: theme.textTheme.titleMedium,
+                ),
+                const Spacer(),
+                Text('${(value * 100).round()}%',
+                    style: TextStyle(
+                        color: context.pal.accent, fontWeight: FontWeight.w700)),
+              ],
             ),
-          ),
-        ],
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: value,
+                minHeight: 10,
+                backgroundColor: context.pal.bg,
+                color: context.pal.accent,
+              ),
+            ),
+          ],
+        ),
+      ),
       ),
     );
   }
@@ -192,16 +249,19 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
+    return FadeSlideIn(
+      child: Center(
       child: Padding(
-        padding: EdgeInsets.all(32),
+        padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.alarm_add, size: 56, color: context.pal.accent),
-            SizedBox(height: 16),
-            Text('No tasks yet', style: TextStyle(fontSize: 18)),
-            SizedBox(height: 6),
+            PulseRing(
+              child: Icon(Icons.alarm_add, size: 48, color: context.pal.accent),
+            ),
+            const SizedBox(height: 16),
+            const Text('No tasks yet', style: TextStyle(fontSize: 18)),
+            const SizedBox(height: 6),
             Text(
               'Add a task and it will ring like an alarm when it is due.',
               textAlign: TextAlign.center,
@@ -209,6 +269,7 @@ class _EmptyState extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }

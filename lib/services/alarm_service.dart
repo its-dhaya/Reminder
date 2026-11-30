@@ -4,6 +4,7 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../core/date_utils.dart';
 import '../models/subtask.dart';
 import '../models/task.dart';
 import 'ringtone_picker.dart';
@@ -52,8 +53,7 @@ class AlarmService {
         final payload = response.payload;
         final action = response.actionId;
         if (payload != null) {
-          onResponse(
-              payload, (action == null || action.isEmpty) ? null : action);
+          onResponse(payload, (action == null || action.isEmpty) ? null : action);
         }
       },
     );
@@ -105,6 +105,11 @@ class AlarmService {
             when: tz.TZDateTime.from(when, tz.local),
             payload: payload,
           );
+          // One-time events can also warn the evening before.
+          if (task.isEvent && task.headsUp) {
+            final eve = DateTime(when.year, when.month, when.day - 1, 20, 0);
+            if (eve.isAfter(DateTime.now())) await _headsUp(task, 3, eve, when);
+          }
         }
       case Repeat.daily:
         await _zoned(
@@ -117,6 +122,9 @@ class AlarmService {
           match: DateTimeComponents.time,
           repeatMs: _dayMs,
         );
+      case Repeat.monthly:
+      case Repeat.yearly:
+        await _scheduleDated(task);
       case Repeat.weekdays:
         for (final weekday in task.days) {
           await _zoned(
@@ -130,6 +138,91 @@ class AlarmService {
             repeatMs: _weekMs,
           );
         }
+    }
+  }
+
+  // ----------------------------------------------------- monthly / yearly
+
+  /// Android cannot repeat "every month" or "every year" by itself, so the next
+  /// three occurrences are scheduled up front (slots 0-2) and topped up every
+  /// time the app opens or an alarm is handled. Slots 3-4 hold the evening-before
+  /// heads-up notifications for the next two occurrences.
+  Future<void> _scheduleDated(Task task) async {
+    for (var slot = 0; slot <= 4; slot++) {
+      await _plugin.cancel(_id(task.id, slot));
+      await AlarmSound.cancel(_id(task.id, slot));
+    }
+    final now = DateTime.now();
+    final times = task.upcoming(now, count: 3);
+
+    for (var i = 0; i < times.length; i++) {
+      await _zoned(
+        task: task,
+        id: _id(task.id, i),
+        title: task.title,
+        body: _eventBody(task, times[i]),
+        when: tz.TZDateTime.from(times[i], tz.local),
+        payload: 'alarm:${task.id}',
+      );
+    }
+
+    if (!task.headsUp) return;
+    var slot = 3;
+    for (final t in times.take(2)) {
+      final eve = DateTime(t.year, t.month, t.day - 1, 20, 0);
+      if (eve.isAfter(now)) await _headsUp(task, slot, eve, t);
+      slot++;
+    }
+  }
+
+  /// Re-checks every monthly / yearly event. Called each time the app starts.
+  Future<void> refreshDated(List<Task> tasks) async {
+    for (final t in tasks) {
+      if (t.repeat == Repeat.monthly || t.repeat == Repeat.yearly) {
+        await _scheduleDated(t);
+      }
+    }
+  }
+
+  String _eventBody(Task task, DateTime at) {
+    final age = task.ageOn(at);
+    if (task.type == TaskType.birthday) {
+      return age != null ? 'Turns $age today' : 'Birthday today';
+    }
+    return 'Reminder for today';
+  }
+
+  /// A quiet notification (no alarm, no full screen) the evening before.
+  Future<void> _headsUp(Task task, int slot, DateTime when, DateTime event) async {
+    final age = task.ageOn(event);
+    final time = formatClock(task.hour, task.minute);
+    final body = age != null ? 'Turns $age tomorrow · $time' : 'Tomorrow at $time';
+    final at = tz.TZDateTime.from(when, tz.local);
+
+    Future<void> schedule(AndroidScheduleMode mode) => _plugin.zonedSchedule(
+          _id(task.id, slot),
+          'Tomorrow: ${task.title}',
+          body,
+          at,
+          const NotificationDetails(
+            android: AndroidNotificationDetails(
+              'event_heads_up',
+              'Event heads-up',
+              channelDescription: 'A quiet reminder the evening before an event',
+              importance: Importance.high,
+              priority: Priority.high,
+            ),
+          ),
+          androidScheduleMode: mode,
+          uiLocalNotificationDateInterpretation:
+              UILocalNotificationDateInterpretation.absoluteTime,
+          payload: 'headsup:${task.id}',
+        );
+
+    try {
+      await schedule(AndroidScheduleMode.exactAllowWhileIdle);
+    } on PlatformException {
+      await schedule(AndroidScheduleMode.inexactAllowWhileIdle);
     }
   }
 

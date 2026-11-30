@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
-import '../home/home_screen.dart';
+import '../shell/main_shell.dart';
 
 /// Shows the app icon for one second, then fades into the home page.
 /// The swap happens in place, so an alarm page pushed on top (cold start from
@@ -38,7 +38,7 @@ class _SplashGateState extends State<SplashGate> {
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 350),
       child: _ready
-          ? const HomeScreen(key: ValueKey('home'))
+          ? const MainShell(key: ValueKey('home'))
           : const _Splash(key: ValueKey('splash')),
     );
   }

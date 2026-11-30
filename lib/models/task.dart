@@ -1,8 +1,13 @@
+import 'dart:math' as math;
+
 import '../core/date_utils.dart';
 import 'day_record.dart';
 import 'subtask.dart';
 
-enum Repeat { once, daily, weekdays }
+enum Repeat { once, daily, weekdays, monthly, yearly }
+
+/// A normal task, an event (Events tab), or a birthday (older events that show an age).
+enum TaskType { task, birthday, event }
 
 class Task {
   const Task({
@@ -18,6 +23,9 @@ class Task {
     this.soundUri,
     this.soundName,
     this.ringSeconds = 120,
+    this.type = TaskType.task,
+    this.birthYear,
+    this.headsUp = false,
   });
 
   final int id;
@@ -46,6 +54,23 @@ class Task {
   /// How long the alarm rings before it stops by itself.
   final int ringSeconds;
 
+  final TaskType type;
+
+  /// Birthdays only: the year of birth, so the age can be shown. null = hidden.
+  final int? birthYear;
+
+  /// Events only: also send a quiet notification the evening before (8 PM).
+  final bool headsUp;
+
+  /// Everything created on the Events tab (one-time, monthly or yearly).
+  bool get isEvent =>
+      type != TaskType.task ||
+      repeat == Repeat.monthly ||
+      repeat == Repeat.yearly;
+
+  /// Age turned on [day], or null when no birth year is stored.
+  int? ageOn(DateTime day) => birthYear == null ? null : day.year - birthYear!;
+
   bool get hasSubtasks => subtasks.isNotEmpty;
 
   String get timeLabel => formatClock(hour, minute);
@@ -62,6 +87,14 @@ class Task {
       case Repeat.weekdays:
         final sorted = days.toList()..sort();
         return sorted.map((d) => weekdayShort[d - 1]).join(', ');
+      case Repeat.monthly:
+        final d = date;
+        return d == null ? 'Every month' : 'Every month · ${ordinal(d.day)}';
+      case Repeat.yearly:
+        final d = date;
+        return d == null
+            ? 'Every year'
+            : 'Every year · ${d.day} ${monthNames[d.month - 1]}';
     }
   }
 
@@ -77,7 +110,34 @@ class Task {
         return true;
       case Repeat.weekdays:
         return days.contains(d.weekday);
+      case Repeat.monthly:
+        final a = date;
+        if (a == null || d.isBefore(dateOnly(a))) return false;
+        return d.day == math.min(a.day, daysInMonth(d.year, d.month));
+      case Repeat.yearly:
+        final a = date;
+        if (a == null || d.isBefore(dateOnly(a)) || d.month != a.month) {
+          return false;
+        }
+        // 29 Feb falls back to 28 Feb in years that have no leap day.
+        final day =
+            (a.month == 2 && a.day == 29 && !isLeapYear(d.year)) ? 28 : a.day;
+        return d.day == day;
     }
+  }
+
+  /// The next [count] moments (after [now]) this task is due.
+  List<DateTime> upcoming(DateTime now, {int count = 3}) {
+    final out = <DateTime>[];
+    var d = dateOnly(now);
+    for (var i = 0; i < 1200 && out.length < count; i++) {
+      if (isScheduledOn(d)) {
+        final at = DateTime(d.year, d.month, d.day, hour, minute);
+        if (at.isAfter(now)) out.add(at);
+      }
+      d = nextDay(d);
+    }
+    return out;
   }
 
   /// True when every subtask is ticked in [record] (also true with no subtasks).
@@ -97,6 +157,9 @@ class Task {
         'soundUri': soundUri,
         'soundName': soundName,
         'ringSeconds': ringSeconds,
+        'type': type.name,
+        'birthYear': birthYear,
+        'headsUp': headsUp,
       };
 
   factory Task.fromJson(Map<String, dynamic> j) => Task(
@@ -114,6 +177,9 @@ class Task {
         soundUri: j['soundUri'] as String?,
         soundName: j['soundName'] as String?,
         ringSeconds: (j['ringSeconds'] as int?) ?? 120,
+        type: TaskType.values.asNameMap()[j['type']] ?? TaskType.task,
+        birthYear: j['birthYear'] as int?,
+        headsUp: (j['headsUp'] as bool?) ?? false,
       );
 }
 

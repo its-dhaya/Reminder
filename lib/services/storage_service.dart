@@ -29,8 +29,23 @@ class StorageService {
 
   Future<void> setThemeId(String id) => _prefs.setString('theme', id);
 
-  bool get batteryPromptShown =>
-      _prefs.getBool('battery_prompt_shown') ?? false;
+  /// Custom accent colour (ARGB int). null = use the theme's own accent.
+  int? get accentColor => _prefs.getInt('accent_color');
+
+  Future<void> setAccentColor(int? value) => value == null
+      ? _prefs.remove('accent_color')
+      : _prefs.setInt('accent_color', value);
+
+  bool get haptics => _prefs.getBool('haptics') ?? true;
+
+  Future<void> setHaptics(bool value) => _prefs.setBool('haptics', value);
+
+  /// Text size multiplier (0.9 small, 1.0 normal, 1.15 large).
+  double get textScale => _prefs.getDouble('text_scale') ?? 1.0;
+
+  Future<void> setTextScale(double value) => _prefs.setDouble('text_scale', value);
+
+  bool get batteryPromptShown => _prefs.getBool('battery_prompt_shown') ?? false;
 
   Future<void> setBatteryPromptShown(bool value) =>
       _prefs.setBool('battery_prompt_shown', value);
@@ -60,8 +75,7 @@ class StorageService {
     final records = (data['records'] as Map<String, dynamic>).map(
         (k, v) => MapEntry(k, DayRecord.fromJson(v as Map<String, dynamic>)));
 
-    var lastId =
-        math.max((data['lastId'] as int?) ?? 0, _prefs.getInt(_idKey) ?? 0);
+    var lastId = math.max((data['lastId'] as int?) ?? 0, _prefs.getInt(_idKey) ?? 0);
     for (final t in tasks) {
       lastId = math.max(lastId, t.id);
     }
@@ -105,7 +119,8 @@ class StorageService {
   }
 
   Future<void> saveRecords(Map<String, DayRecord> records) => _prefs.setString(
-      _recordsKey, jsonEncode(records.map((k, v) => MapEntry(k, v.toJson()))));
+      _recordsKey,
+      jsonEncode(records.map((k, v) => MapEntry(k, v.toJson()))));
 
   // ---- running subtask timer ----
   ActiveTimer? loadTimer() {

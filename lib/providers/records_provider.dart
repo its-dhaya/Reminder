@@ -36,7 +36,16 @@ class RecordsNotifier extends Notifier<Map<String, DayRecord>> {
     final d = day ?? DateTime.now();
     final rec = recordOn(task.id, d);
     if (value && !task.allSubtasksDone(rec)) return;
-    await _put(task.id, d, rec.copyWith(done: value));
+    await _put(
+        task.id, d, rec.copyWith(done: value, skipped: value ? false : null));
+  }
+
+  /// "Miss today": the day counts as missed straight away. Undo with [value] false.
+  Future<void> setSkipped(Task task, bool value, {DateTime? day}) async {
+    final d = day ?? DateTime.now();
+    final rec = recordOn(task.id, d);
+    await _put(task.id, d,
+        rec.copyWith(skipped: value, done: value ? false : rec.done));
   }
 
   Future<void> clearTask(int taskId) async {

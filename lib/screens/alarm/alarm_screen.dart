@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/date_utils.dart';
 import '../../core/theme.dart';
+import '../../core/widgets.dart';
 import '../../models/day_record.dart';
 import '../../models/task.dart';
 import '../../providers/records_provider.dart';
@@ -11,7 +12,7 @@ import '../../providers/task_provider.dart';
 import '../../services/ringtone_picker.dart';
 import '../task_detail/task_detail_screen.dart';
 
-/// Opens when a task is due. Three actions: Done, Snooze, Set another time today.
+/// Opens when a task is due. Actions: Done, Snooze, Set another time today, Miss today.
 /// The sound keeps ringing until one of them is chosen (back button is blocked).
 class AlarmScreen extends ConsumerStatefulWidget {
   const AlarmScreen({super.key, required this.taskId});
@@ -92,6 +93,37 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
         content: Text('Moved to ${formatClock(picked.hour, picked.minute)}')));
   }
 
+  /// Can't do it today: the day counts as missed and the alarm stops.
+  Future<void> _missToday(Task task) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Miss today?'),
+        content: const Text(
+            'Today will count as missed for this habit and the streak resets.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.missed),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Miss today'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final messenger = ScaffoldMessenger.of(context);
+    await ref.read(alarmServiceProvider).dismiss(task);
+    await ref.read(recordsProvider.notifier).setSkipped(task, true);
+    if (!mounted) return;
+    _close();
+    messenger
+        .showSnackBar(const SnackBar(content: Text('Marked as missed today')));
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -111,66 +143,97 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(24),
-            child: Column(
-              children: [
-                const Spacer(),
-                Icon(Icons.alarm, size: 64, color: context.pal.accent),
-                const SizedBox(height: 16),
-                Text(task.timeLabel,
-                    style: theme.textTheme.displayMedium
-                        ?.copyWith(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 8),
-                Text(task.title,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.headlineSmall),
-                if (task.hasSubtasks) ...[
+            child: FadeSlideIn(
+              child: Column(
+                children: [
+                  const Spacer(),
+                  PulseRing(
+                    size: 140,
+                    child:
+                        Icon(Icons.alarm, size: 64, color: context.pal.accent),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(task.timeLabel,
+                      style: theme.textTheme.displayMedium
+                          ?.copyWith(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 8),
-                  Text('${task.subtasks.length} subtasks to finish',
-                      style: TextStyle(color: context.pal.muted)),
-                ],
-                const Spacer(),
-                // 1. Done
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(60)),
-                  onPressed: () => _done(task),
-                  icon: const Icon(Icons.check),
-                  label: const Text('Done'),
-                ),
-                const SizedBox(height: 20),
-                // 2. Snooze (5 or 10 minutes)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    for (final m in const [5, 10])
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: ChoiceChip(
-                          label: Text('$m min'),
-                          selected: _snoozeMinutes == m,
-                          onSelected: (_) => setState(() => _snoozeMinutes = m),
-                        ),
-                      ),
+                  Text(task.title,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.headlineSmall),
+                  if (task.type == TaskType.birthday) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      task.ageOn(DateTime.now()) != null
+                          ? 'Turns ${task.ageOn(DateTime.now())} today'
+                          : 'Birthday today',
+                      style: TextStyle(color: context.pal.muted),
+                    ),
                   ],
-                ),
-                const SizedBox(height: 8),
-                FilledButton.tonalIcon(
-                  style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(56)),
-                  onPressed: () => _snooze(task),
-                  icon: const Icon(Icons.snooze),
-                  label: Text('Snooze $_snoozeMinutes min'),
-                ),
-                const SizedBox(height: 12),
-                // 3. Another time today
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(56)),
-                  onPressed: () => _reschedule(task),
-                  icon: const Icon(Icons.schedule),
-                  label: const Text('Set another time today'),
-                ),
-              ],
+                  if (task.hasSubtasks) ...[
+                    const SizedBox(height: 8),
+                    Text('${task.subtasks.length} subtasks to finish',
+                        style: TextStyle(color: context.pal.muted)),
+                  ],
+                  const Spacer(),
+                  // 1. Done
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(60)),
+                    onPressed: () => _done(task),
+                    icon: const Icon(Icons.check),
+                    label: const Text('Done'),
+                  ),
+                  const SizedBox(height: 20),
+                  // 2. Snooze (5 or 10 minutes)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      for (final m in const [5, 10])
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: ChoiceChip(
+                            label: Text('$m min'),
+                            selected: _snoozeMinutes == m,
+                            onSelected: (_) =>
+                                setState(() => _snoozeMinutes = m),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(56)),
+                    onPressed: () => _snooze(task),
+                    icon: const Icon(Icons.snooze),
+                    label: Text('Snooze $_snoozeMinutes min'),
+                  ),
+                  const SizedBox(height: 12),
+                  // 3. Another time today
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(56)),
+                    onPressed: () => _reschedule(task),
+                    icon: const Icon(Icons.schedule),
+                    label: const Text('Set another time today'),
+                  ),
+                  if (!task.isEvent) ...[
+                    const SizedBox(height: 12),
+                    // 4. Miss today (red)
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(56),
+                        foregroundColor: AppColors.missed,
+                        backgroundColor: AppColors.missedSoft,
+                        side: const BorderSide(color: AppColors.missed),
+                      ),
+                      onPressed: () => _missToday(task),
+                      icon: const Icon(Icons.event_busy),
+                      label: const Text('Miss today'),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         ),

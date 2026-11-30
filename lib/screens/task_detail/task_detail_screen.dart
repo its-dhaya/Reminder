@@ -11,6 +11,7 @@ import '../../providers/records_provider.dart';
 import '../../providers/task_provider.dart';
 import '../../providers/timer_provider.dart';
 import '../add_task/add_task_screen.dart';
+import '../events/add_event_screen.dart';
 import 'widgets/ringing_banner.dart';
 
 /// Today's checklist for one task: run each subtask's timer, then complete the task.
@@ -63,6 +64,8 @@ class TaskDetailScreen extends ConsumerWidget {
     String? hint;
     if (!dueToday) {
       hint = 'This task is not scheduled for today.';
+    } else if (record.skipped) {
+      hint = 'Marked as missed today.';
     } else if (!record.done && !task.allSubtasksDone(record)) {
       hint = 'Finish all subtasks to complete the task.';
     }
@@ -76,7 +79,9 @@ class TaskDetailScreen extends ConsumerWidget {
             icon: const Icon(Icons.edit_outlined),
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(
-                builder: (_) => AddTaskScreen(existing: task),
+                builder: (_) => task.isEvent
+                    ? AddEventScreen(existing: task)
+                    : AddTaskScreen(existing: task),
               ),
             ),
           ),
@@ -132,7 +137,7 @@ class TaskDetailScreen extends ConsumerWidget {
                 icon: Icon(record.done ? Icons.check_circle : Icons.check),
                 label: Text(
                     record.done ? 'Completed today' : 'Mark task complete'),
-                onPressed: (!record.done && canComplete)
+                onPressed: (!record.done && !record.skipped && canComplete)
                     ? () async {
                         await ref
                             .read(recordsProvider.notifier)
@@ -146,6 +151,21 @@ class TaskDetailScreen extends ConsumerWidget {
                   onPressed: () =>
                       ref.read(recordsProvider.notifier).setDone(task, false),
                   child: const Text('Undo'),
+                ),
+              if (dueToday && record.skipped)
+                TextButton(
+                  onPressed: () => ref
+                      .read(recordsProvider.notifier)
+                      .setSkipped(task, false),
+                  child: const Text('Undo miss'),
+                ),
+              if (dueToday && !record.done && !record.skipped)
+                TextButton(
+                  style:
+                      TextButton.styleFrom(foregroundColor: AppColors.missed),
+                  onPressed: () =>
+                      ref.read(recordsProvider.notifier).setSkipped(task, true),
+                  child: const Text('Miss today'),
                 ),
             ],
           ),

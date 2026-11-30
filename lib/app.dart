@@ -5,6 +5,7 @@ import 'core/theme.dart';
 import 'models/day_record.dart';
 import 'models/task.dart';
 import 'providers/records_provider.dart';
+import 'providers/settings_provider.dart';
 import 'providers/services_provider.dart';
 import 'providers/task_provider.dart';
 import 'providers/theme_provider.dart';
@@ -28,8 +29,7 @@ int? _taskIdOf(String payload) {
 ///   plain tap on 'alarm:<taskId>'     -> alarm page
 ///   plain tap on 'timer:<taskId>:...' -> task detail
 ///   'Done' / 'Snooze 5 min' buttons   -> handled right here, then back to background
-void handleNotification(
-    ProviderContainer container, String payload, String? actionId) {
+void handleNotification(ProviderContainer container, String payload, String? actionId) {
   // The same event can be reported twice (launch details + tap callback).
   final key = '$payload|$actionId';
   final now = DateTime.now();
@@ -47,8 +47,7 @@ void handleNotification(
 Future<void> _quickAction(
     ProviderContainer container, String payload, String action) async {
   final taskId = _taskIdOf(payload);
-  final task =
-      taskId == null ? null : taskById(container.read(tasksProvider), taskId);
+  final task = taskId == null ? null : taskById(container.read(tasksProvider), taskId);
   if (task == null) return;
 
   final alarms = container.read(alarmServiceProvider);
@@ -58,9 +57,9 @@ Future<void> _quickAction(
   if (action == 'snooze') {
     await alarms.snooze(task, 5);
   } else {
-    final record =
-        container.read(recordsProvider)[recordKey(task.id, DateTime.now())] ??
-            const DayRecord();
+    final record = container
+            .read(recordsProvider)[recordKey(task.id, DateTime.now())] ??
+        const DayRecord();
     if (task.allSubtasksDone(record)) {
       await container.read(recordsProvider.notifier).setDone(task, true);
     } else {
@@ -77,7 +76,7 @@ void openPayload(String payload) {
   if (taskId == null) return;
   if (payload.startsWith('alarm:')) {
     _push(AlarmScreen(taskId: taskId));
-  } else if (payload.startsWith('timer:')) {
+  } else if (payload.startsWith('timer:') || payload.startsWith('headsup:')) {
     _push(TaskDetailScreen(taskId: taskId));
   }
 }
@@ -91,12 +90,24 @@ class ReminderApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final palette = paletteById(ref.watch(themeProvider));
+    final settings = ref.watch(settingsProvider);
+    var palette = paletteById(ref.watch(themeProvider));
+    if (settings.accent != null) palette = palette.copyWith(accent: settings.accent);
     return MaterialApp(
       title: 'Reminder',
       debugShowCheckedModeBanner: false,
       navigatorKey: navigatorKey,
       theme: buildTheme(palette),
+      // Text size setting, on top of the phone's own font size.
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        return MediaQuery(
+          data: mq.copyWith(
+            textScaler: TextScaler.linear(mq.textScaler.scale(1) * settings.textScale),
+          ),
+          child: child!,
+        );
+      },
       home: const SplashGate(),
     );
   }

@@ -22,7 +22,8 @@ class _HabitsScreenState extends ConsumerState<HabitsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final tasks = ref.watch(tasksProvider);
+    // Events (birthdays, yearly / monthly dates) have no streaks.
+    final tasks = ref.watch(tasksProvider).where((t) => !t.isEvent).toList();
     final records = ref.watch(recordsProvider);
 
     if (tasks.isEmpty) {

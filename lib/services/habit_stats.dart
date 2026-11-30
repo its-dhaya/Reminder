@@ -17,7 +17,7 @@ enum DayStatus {
   /// Fully completed (task + all subtasks).
   done,
 
-  /// Scheduled in the past and not completed.
+  /// Scheduled in the past and not completed, or skipped with "Miss today".
   missed,
 }
 
@@ -42,7 +42,9 @@ DayStatus statusOn(
   DateTime today,
 ) {
   if (!task.isScheduledOn(day)) return DayStatus.none;
-  if (records[recordKey(task.id, day)]?.done ?? false) return DayStatus.done;
+  final rec = records[recordKey(task.id, day)];
+  if (rec?.done ?? false) return DayStatus.done;
+  if (rec?.skipped ?? false) return DayStatus.missed;
   final d = dateOnly(day);
   final t = dateOnly(today);
   if (d.isBefore(t)) return DayStatus.missed;
