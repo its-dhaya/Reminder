@@ -137,12 +137,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ],
                   ),
                 ),
-                if (today.isNotEmpty)
+                // Progress counts tasks only; events (birthdays, bills) are not "to do" items.
+                if (today.any((t) => !t.isEvent))
                   _ProgressCard(
                     done: today
-                        .where((t) => records[recordKey(t.id, now)]?.done ?? false)
+                        .where((t) =>
+                            !t.isEvent &&
+                            (records[recordKey(t.id, now)]?.done ?? false))
                         .length,
-                    total: today.length,
+                    total: today.where((t) => !t.isEvent).length,
                   ),
                 const SectionLabel('Today'),
                 if (today.isEmpty)

@@ -4,18 +4,32 @@ import 'package:flutter/services.dart';
 import '../../models/subtask.dart';
 
 /// Asks for a subtask name and its default timer length (minutes + seconds).
+/// Pass [initial] to edit; its id is kept so today's progress is not lost.
 class SubtaskDialog extends StatefulWidget {
-  const SubtaskDialog({super.key});
+  const SubtaskDialog({super.key, this.initial});
+
+  final Subtask? initial;
 
   @override
   State<SubtaskDialog> createState() => _SubtaskDialogState();
 }
 
 class _SubtaskDialogState extends State<SubtaskDialog> {
-  final _name = TextEditingController();
-  final _min = TextEditingController(text: '1');
-  final _sec = TextEditingController(text: '0');
-  bool _timed = true;
+  late final TextEditingController _name;
+  late final TextEditingController _min;
+  late final TextEditingController _sec;
+  late bool _timed;
+
+  @override
+  void initState() {
+    super.initState();
+    final s = widget.initial;
+    final total = (s != null && s.hasTimer) ? s.seconds : 60;
+    _name = TextEditingController(text: s?.name ?? '');
+    _min = TextEditingController(text: '${total ~/ 60}');
+    _sec = TextEditingController(text: '${total % 60}');
+    _timed = s == null ? true : s.hasTimer;
+  }
 
   @override
   void dispose() {
@@ -32,7 +46,7 @@ class _SubtaskDialogState extends State<SubtaskDialog> {
         : 0;
     if (name.isEmpty || (_timed && seconds <= 0)) return;
     Navigator.of(context).pop(Subtask(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      id: widget.initial?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
       name: name,
       seconds: seconds,
     ));
@@ -51,13 +65,13 @@ class _SubtaskDialogState extends State<SubtaskDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('New subtask'),
+      title: Text(widget.initial == null ? 'New subtask' : 'Edit subtask'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           TextField(
             controller: _name,
-            autofocus: true,
+            autofocus: widget.initial == null,
             textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(
               labelText: 'Name',
@@ -88,7 +102,10 @@ class _SubtaskDialogState extends State<SubtaskDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        FilledButton(onPressed: _submit, child: const Text('Add')),
+        FilledButton(
+          onPressed: _submit,
+          child: Text(widget.initial == null ? 'Add' : 'Save'),
+        ),
       ],
     );
   }

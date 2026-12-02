@@ -43,6 +43,38 @@ class TaskDetailScreen extends ConsumerWidget {
     if (context.mounted) Navigator.of(context).pop();
   }
 
+  /// Saves a copy (own id, fresh subtask ids) and opens it for renaming.
+  Future<void> _duplicate(BuildContext context, WidgetRef ref, Task task) async {
+    final notifier = ref.read(tasksProvider.notifier);
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    final copy = Task(
+      id: await notifier.newId(),
+      title: '${task.title} (copy)',
+      hour: task.hour,
+      minute: task.minute,
+      repeat: task.repeat,
+      days: task.days,
+      date: task.date,
+      createdOn: dateOnly(DateTime.now()),
+      subtasks: [
+        for (var i = 0; i < task.subtasks.length; i++)
+          Subtask(
+            id: '${stamp}_$i',
+            name: task.subtasks[i].name,
+            seconds: task.subtasks[i].seconds,
+          ),
+      ],
+      soundUri: task.soundUri,
+      soundName: task.soundName,
+      ringSeconds: task.ringSeconds,
+    );
+    await notifier.save(copy);
+    if (!context.mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => AddTaskScreen(existing: copy)),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
@@ -85,6 +117,12 @@ class TaskDetailScreen extends ConsumerWidget {
               ),
             ),
           ),
+          if (!task.isEvent)
+            IconButton(
+              tooltip: 'Duplicate',
+              icon: const Icon(Icons.copy_outlined),
+              onPressed: () => _duplicate(context, ref, task),
+            ),
           IconButton(
             tooltip: 'Delete',
             icon: const Icon(Icons.delete_outline),
@@ -129,14 +167,14 @@ class TaskDetailScreen extends ConsumerWidget {
               if (hint != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(hint, style: TextStyle(color: context.pal.muted)),
+                  child: Text(hint,
+                      style: TextStyle(color: context.pal.muted)),
                 ),
               FilledButton.icon(
                 style: FilledButton.styleFrom(
                     minimumSize: const Size.fromHeight(52)),
                 icon: Icon(record.done ? Icons.check_circle : Icons.check),
-                label: Text(
-                    record.done ? 'Completed today' : 'Mark task complete'),
+                label: Text(record.done ? 'Completed today' : 'Mark task complete'),
                 onPressed: (!record.done && !record.skipped && canComplete)
                     ? () async {
                         await ref
@@ -154,15 +192,13 @@ class TaskDetailScreen extends ConsumerWidget {
                 ),
               if (dueToday && record.skipped)
                 TextButton(
-                  onPressed: () => ref
-                      .read(recordsProvider.notifier)
-                      .setSkipped(task, false),
+                  onPressed: () =>
+                      ref.read(recordsProvider.notifier).setSkipped(task, false),
                   child: const Text('Undo miss'),
                 ),
               if (dueToday && !record.done && !record.skipped)
                 TextButton(
-                  style:
-                      TextButton.styleFrom(foregroundColor: AppColors.missed),
+                  style: TextButton.styleFrom(foregroundColor: AppColors.missed),
                   onPressed: () =>
                       ref.read(recordsProvider.notifier).setSkipped(task, true),
                   child: const Text('Miss today'),

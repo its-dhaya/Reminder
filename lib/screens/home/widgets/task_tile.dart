@@ -111,9 +111,12 @@ class TaskTile extends ConsumerWidget {
       padding: const EdgeInsets.only(bottom: 10),
       child: Dismissible(
         key: ValueKey('swipe-${task.id}'),
-        direction: task.hasSubtasks
-            ? DismissDirection.endToStart
-            : DismissDirection.horizontal,
+        // Steps must be finished on the task page; events can't be "missed".
+        direction: task.isEvent
+            ? DismissDirection.startToEnd
+            : (task.hasSubtasks
+                ? DismissDirection.endToStart
+                : DismissDirection.horizontal),
         background: _SwipeBackground(
           color: context.pal.accent,
           icon: done ? Icons.undo : Icons.check,

@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/active_timer.dart';
 import '../models/day_record.dart';
+import '../models/subtask_preset.dart';
 import '../models/task.dart';
 
 /// Everything is stored on the device as JSON in SharedPreferences.
@@ -101,6 +102,18 @@ class StorageService {
 
   Future<void> saveTasks(List<Task> tasks) => _prefs.setString(
       _tasksKey, jsonEncode(tasks.map((t) => t.toJson()).toList()));
+
+  // ---- subtask presets ----
+  List<SubtaskPreset> loadPresets() {
+    final raw = _prefs.getString('subtask_presets');
+    if (raw == null) return [];
+    return (jsonDecode(raw) as List)
+        .map((e) => SubtaskPreset.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> savePresets(List<SubtaskPreset> presets) => _prefs.setString(
+      'subtask_presets', jsonEncode(presets.map((p) => p.toJson()).toList()));
 
   /// Small incrementing ids keep notification ids inside the 32-bit range.
   Future<int> nextId() async {

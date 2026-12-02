@@ -75,6 +75,28 @@ class TimerNotifier extends Notifier<TimerState> {
     await _markDone(t);
   }
 
+  /// The running timer belongs to a subtask that was just removed from [task]:
+  /// drop it quietly (no alarm, nothing counted).
+  Future<void> discardIfMissing(Task task) async {
+    final a = state.active;
+    if (a == null || a.taskId != task.id) return;
+    if (task.subtasks.any((s) => s.id == a.subtaskId)) return;
+    await _discard(a);
+  }
+
+  /// The task was deleted while one of its timers was running.
+  Future<void> discardForTask(int taskId) async {
+    final a = state.active;
+    if (a != null && a.taskId == taskId) await _discard(a);
+  }
+
+  Future<void> _discard(ActiveTimer a) async {
+    _ticker?.cancel();
+    await ref.read(alarmServiceProvider).cancelTimer(a.taskId);
+    await ref.read(storageProvider).saveTimer(null);
+    state = TimerState(ringing: state.ringing);
+  }
+
   /// Silences the alarm of a timer that ran out.
   Future<void> dismissRinging() async {
     final r = state.ringing;
@@ -117,8 +139,6 @@ class TimerNotifier extends Notifier<TimerState> {
   Future<void> _markDone(ActiveTimer t) async {
     final task = taskById(ref.read(tasksProvider), t.taskId);
     if (task == null) return;
-    await ref
-        .read(recordsProvider.notifier)
-        .setSubtask(task, t.subtaskId, true);
+    await ref.read(recordsProvider.notifier).setSubtask(task, t.subtaskId, true);
   }
 }

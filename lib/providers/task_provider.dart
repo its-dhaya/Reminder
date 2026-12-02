@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/task.dart';
 import 'records_provider.dart';
 import 'services_provider.dart';
+import 'timer_provider.dart';
 
 final tasksProvider =
     NotifierProvider<TasksNotifier, List<Task>>(TasksNotifier.new);
@@ -21,9 +22,19 @@ class TasksNotifier extends Notifier<List<Task>> {
         : [...state, task];
     await ref.read(storageProvider).saveTasks(state);
     await ref.read(alarmServiceProvider).scheduleTask(task);
+
+    // Added a subtask to a task already completed today: it is no longer complete.
+    final records = ref.read(recordsProvider.notifier);
+    final today = records.recordOn(task.id, DateTime.now());
+    if (today.done && !task.allSubtasksDone(today)) {
+      await records.setDone(task, false);
+    }
+    // Removed the subtask whose timer is running: stop that timer.
+    await ref.read(timerProvider.notifier).discardIfMissing(task);
   }
 
   Future<void> remove(Task task) async {
+    await ref.read(timerProvider.notifier).discardForTask(task.id);
     state = state.where((t) => t.id != task.id).toList();
     await ref.read(storageProvider).saveTasks(state);
     await ref.read(alarmServiceProvider).removeTask(task.id);

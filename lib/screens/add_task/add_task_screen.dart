@@ -3,12 +3,14 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/date_utils.dart';
+import '../../core/haptics.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../models/subtask.dart';
 import '../../models/task.dart';
 import '../../providers/task_provider.dart';
 import '../../services/ringtone_picker.dart';
+import 'preset_sheet.dart';
 import 'subtask_dialog.dart';
 
 /// Create a task, or edit [existing].
@@ -42,10 +44,11 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen> {
     super.initState();
     final t = widget.existing;
     _title = TextEditingController(text: t?.title ?? '');
-    _time =
-        t == null ? TimeOfDay.now() : TimeOfDay(hour: t.hour, minute: t.minute);
-    _repeat =
-        t?.repeat ?? (widget.initialDate != null ? Repeat.once : Repeat.daily);
+    _time = t == null
+        ? TimeOfDay.now()
+        : TimeOfDay(hour: t.hour, minute: t.minute);
+    _repeat = t?.repeat ??
+        (widget.initialDate != null ? Repeat.once : Repeat.daily);
     _days = {...?t?.days};
     _date = t?.date ?? dateOnly(widget.initialDate ?? DateTime.now());
     _subtasks = [...?t?.subtasks];
@@ -156,12 +159,32 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen> {
     _toast('Ringing in a moment. Use Stop in the notification to end it.');
   }
 
-  Future<void> _addSubtask() async {
+  /// Adds a subtask, or edits the one at [index].
+  Future<void> _editSubtask({int? index}) async {
     final sub = await showDialog<Subtask>(
       context: context,
-      builder: (_) => const SubtaskDialog(),
+      builder: (_) =>
+          SubtaskDialog(initial: index == null ? null : _subtasks[index]),
     );
-    if (sub != null) setState(() => _subtasks.add(sub));
+    if (sub == null) return;
+    setState(() {
+      if (index == null) {
+        _subtasks.add(sub);
+      } else {
+        _subtasks[index] = sub;
+      }
+    });
+  }
+
+  Future<void> _openPresets() async {
+    final picked = await showModalBottomSheet<List<Subtask>>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => PresetSheet(current: _subtasks),
+    );
+    if (picked != null && picked.isNotEmpty) {
+      setState(() => _subtasks.addAll(picked));
+    }
   }
 
   Future<void> _save() async {
@@ -174,9 +197,17 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen> {
       _toast('Pick at least one day');
       return;
     }
-    if (_repeat == Repeat.once) {
-      final when = DateTime(
-          _date.year, _date.month, _date.day, _time.hour, _time.minute);
+    // A one-time task whose time already passed can still be renamed or have its
+    // subtasks changed; the "future" check only applies to a new or moved time.
+    final old0 = widget.existing;
+    final timeChanged = old0 == null ||
+        old0.repeat != _repeat ||
+        old0.hour != _time.hour ||
+        old0.minute != _time.minute ||
+        old0.date != dateOnly(_date);
+    if (_repeat == Repeat.once && timeChanged) {
+      final when =
+          DateTime(_date.year, _date.month, _date.day, _time.hour, _time.minute);
       if (!when.isAfter(DateTime.now())) {
         _toast('Pick a time in the future');
         return;
@@ -267,8 +298,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen> {
                 children: [
                   Icon(Icons.event, color: context.pal.accent),
                   const SizedBox(width: 12),
-                  Text(
-                      '${_date.day} ${monthNames[_date.month - 1]} ${_date.year}',
+                  Text('${_date.day} ${monthNames[_date.month - 1]} ${_date.year}',
                       style: theme.textTheme.titleMedium),
                 ],
               ),
@@ -338,38 +368,76 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen> {
             label: Text('Test sound (${_ringLabel(_ringSeconds)})'),
           ),
           const SectionLabel('Subtasks (optional)'),
-          for (var i = 0; i < _subtasks.length; i++)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Panel(
-                padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(_subtasks[i].name,
-                          style: theme.textTheme.titleMedium),
-                    ),
-                    Text(
-                        _subtasks[i].hasTimer
-                            ? formatDuration(_subtasks[i].seconds)
-                            : 'No timer',
-                        style: TextStyle(color: context.pal.muted)),
-                    IconButton(
-                      tooltip: 'Remove',
-                      icon: const Icon(Icons.close, size: 20),
-                      onPressed: () => setState(() => _subtasks.removeAt(i)),
-                    ),
-                  ],
-                ),
+          // Drag the handle on the right to change the order.
+          ReorderableListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            buildDefaultDragHandles: false,
+            itemCount: _subtasks.length,
+            onReorderStart: (_) => Haptics.tap(),
+            onReorder: (oldIndex, newIndex) {
+              if (newIndex > oldIndex) newIndex -= 1;
+              setState(() {
+                final item = _subtasks.removeAt(oldIndex);
+                _subtasks.insert(newIndex, item);
+              });
+            },
+            // The dragged row lifts slightly instead of getting a white shadow.
+            proxyDecorator: (child, index, animation) => AnimatedBuilder(
+              animation: animation,
+              builder: (context, child) => Transform.scale(
+                scale: 1 + 0.03 * Curves.easeInOut.transform(animation.value),
+                child: Material(type: MaterialType.transparency, child: child),
               ),
+              child: child,
             ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: _addSubtask,
-              icon: const Icon(Icons.add),
-              label: const Text('Add subtask'),
-            ),
+            itemBuilder: (context, i) {
+              final sub = _subtasks[i];
+              return Padding(
+                key: ValueKey(sub.id),
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Panel(
+                  onTap: () => _editSubtask(index: i),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(sub.name, style: theme.textTheme.titleMedium),
+                      ),
+                      Text(sub.hasTimer ? formatDuration(sub.seconds) : 'No timer',
+                          style: TextStyle(color: context.pal.muted)),
+                      IconButton(
+                        tooltip: 'Remove',
+                        icon: const Icon(Icons.close, size: 20),
+                        onPressed: () => setState(() => _subtasks.removeAt(i)),
+                      ),
+                      ReorderableDragStartListener(
+                        index: i,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(4, 12, 12, 12),
+                          child: Icon(Icons.drag_handle, color: context.pal.muted),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+          Wrap(
+            spacing: 4,
+            children: [
+              TextButton.icon(
+                onPressed: _editSubtask,
+                icon: const Icon(Icons.add),
+                label: const Text('Add subtask'),
+              ),
+              TextButton.icon(
+                onPressed: _openPresets,
+                icon: const Icon(Icons.bookmarks_outlined),
+                label: const Text('Presets'),
+              ),
+            ],
           ),
         ],
       ),
@@ -377,8 +445,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen> {
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: FilledButton(
-            style:
-                FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
             onPressed: _save,
             child: const Text('Save task'),
           ),
