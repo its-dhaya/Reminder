@@ -2,13 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/date_utils.dart';
+import '../../core/task_icons.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../models/day_record.dart';
 import '../../models/task.dart';
 import '../../providers/records_provider.dart';
 import '../../providers/services_provider.dart';
+import '../../providers/settings_provider.dart';
 import '../../providers/task_provider.dart';
+import '../../services/device_bridge.dart';
 import '../../services/ringtone_picker.dart';
 import '../task_detail/task_detail_screen.dart';
 
@@ -24,7 +27,7 @@ class AlarmScreen extends ConsumerStatefulWidget {
 }
 
 class _AlarmScreenState extends ConsumerState<AlarmScreen> {
-  int _snoozeMinutes = 5;
+  late int _snoozeMinutes = ref.read(settingsProvider).snoozeMinutes;
 
   /// The sound is played by the native alarm service. Leaving this page
   /// (Done / Snooze / Set another time) silences it.
@@ -34,7 +37,12 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
     super.dispose();
   }
 
-  void _close() => Navigator.of(context).popUntil((r) => r.isFirst);
+  /// Back to Home, then send the app to the background so it does not stay open
+  /// over the lock screen after the alarm has been handled.
+  void _close() {
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    DeviceBridge.moveToBack();
+  }
 
   /// Done: finishes simple tasks right away. Tasks with subtasks open their
   /// checklist, since every subtask has to be completed first.
@@ -49,7 +57,10 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
       if (mounted) _close();
     } else if (mounted) {
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => TaskDetailScreen(taskId: task.id)),
+        MaterialPageRoute(
+          settings: RouteSettings(name: 'detail:${task.id}'),
+          builder: (_) => TaskDetailScreen(taskId: task.id),
+        ),
       );
     }
   }
@@ -137,102 +148,129 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
       );
     }
 
+    final icon = pickedIconOf(task) ?? Icons.alarm;
     return PopScope(
       canPop: false,
       child: Scaffold(
         body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: FadeSlideIn(
-              child: Column(
-                children: [
-                  const Spacer(),
-                  PulseRing(
-                    size: 140,
-                    child:
-                        Icon(Icons.alarm, size: 64, color: context.pal.accent),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(task.timeLabel,
-                      style: theme.textTheme.displayMedium
-                          ?.copyWith(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 8),
-                  Text(task.title,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.headlineSmall),
-                  if (task.type == TaskType.birthday) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      task.ageOn(DateTime.now()) != null
-                          ? 'Turns ${task.ageOn(DateTime.now())} today'
-                          : 'Birthday today',
-                      style: TextStyle(color: context.pal.muted),
-                    ),
-                  ],
-                  if (task.hasSubtasks) ...[
-                    const SizedBox(height: 8),
-                    Text('${task.subtasks.length} subtasks to finish',
-                        style: TextStyle(color: context.pal.muted)),
-                  ],
-                  const Spacer(),
-                  // 1. Done
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                        minimumSize: const Size.fromHeight(60)),
-                    onPressed: () => _done(task),
-                    icon: const Icon(Icons.check),
-                    label: const Text('Done'),
-                  ),
-                  const SizedBox(height: 20),
-                  // 2. Snooze (5 or 10 minutes)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+          child: LayoutBuilder(
+            builder: (context, box) => SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: box.maxHeight - 40),
+                child: FadeSlideIn(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      for (final m in const [5, 10])
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: ChoiceChip(
-                            label: Text('$m min'),
-                            selected: _snoozeMinutes == m,
-                            onSelected: (_) =>
-                                setState(() => _snoozeMinutes = m),
-                          ),
+                      HeroCard(
+                        padding: const EdgeInsets.fromLTRB(20, 28, 20, 28),
+                        child: Column(
+                          children: [
+                            PulseRing(
+                              size: 150,
+                              child: Container(
+                                width: 84,
+                                height: 84,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: context.pal.surface.withAlpha(220),
+                                ),
+                                child: Icon(icon,
+                                    size: 40, color: context.pal.accent),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            Text(task.timeLabel,
+                                style: theme.textTheme.displayMedium
+                                    ?.copyWith(fontWeight: FontWeight.w800)),
+                            const SizedBox(height: 6),
+                            Text(task.title,
+                                textAlign: TextAlign.center,
+                                style: theme.textTheme.headlineSmall),
+                            if (task.type == TaskType.birthday) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                task.ageOn(DateTime.now()) != null
+                                    ? 'Turns ${task.ageOn(DateTime.now())} today'
+                                    : 'Birthday today',
+                                style: TextStyle(color: context.pal.muted),
+                              ),
+                            ],
+                            if (task.hasSubtasks) ...[
+                              const SizedBox(height: 8),
+                              Text('${task.subtasks.length} subtasks to finish',
+                                  style: TextStyle(color: context.pal.muted)),
+                            ],
+                          ],
                         ),
+                      ),
+                      const SizedBox(height: 24),
+                      Column(
+                        children: [
+                          // 1. Done
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                                minimumSize: const Size.fromHeight(60)),
+                            onPressed: () => _done(task),
+                            icon: const Icon(Icons.check),
+                            label: const Text('Done'),
+                          ),
+                          const SizedBox(height: 16),
+                          // 2. Snooze (5 or 10 minutes)
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              for (final m in const [5, 10, 15])
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 4),
+                                  child: SoftPill(
+                                    label: '$m min',
+                                    selected: _snoozeMinutes == m,
+                                    onTap: () =>
+                                        setState(() => _snoozeMinutes = m),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          FilledButton.icon(
+                            style: softButtonStyle(context).merge(
+                                FilledButton.styleFrom(
+                                    minimumSize: const Size.fromHeight(54))),
+                            onPressed: () => _snooze(task),
+                            icon: const Icon(Icons.snooze),
+                            label: Text('Snooze $_snoozeMinutes min'),
+                          ),
+                          const SizedBox(height: 10),
+                          // 3. Another time today
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                                minimumSize: const Size.fromHeight(54)),
+                            onPressed: () => _reschedule(task),
+                            icon: const Icon(Icons.schedule),
+                            label: const Text('Set another time today'),
+                          ),
+                          if (!task.isEvent) ...[
+                            const SizedBox(height: 10),
+                            // 4. Miss today (red)
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size.fromHeight(54),
+                                foregroundColor: AppColors.missed,
+                                backgroundColor: AppColors.missedSoft,
+                                side: const BorderSide(color: AppColors.missed),
+                              ),
+                              onPressed: () => _missToday(task),
+                              icon: const Icon(Icons.event_busy),
+                              label: const Text('Miss today'),
+                            ),
+                          ],
+                        ],
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  FilledButton.tonalIcon(
-                    style: FilledButton.styleFrom(
-                        minimumSize: const Size.fromHeight(56)),
-                    onPressed: () => _snooze(task),
-                    icon: const Icon(Icons.snooze),
-                    label: Text('Snooze $_snoozeMinutes min'),
-                  ),
-                  const SizedBox(height: 12),
-                  // 3. Another time today
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(56)),
-                    onPressed: () => _reschedule(task),
-                    icon: const Icon(Icons.schedule),
-                    label: const Text('Set another time today'),
-                  ),
-                  if (!task.isEvent) ...[
-                    const SizedBox(height: 12),
-                    // 4. Miss today (red)
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(56),
-                        foregroundColor: AppColors.missed,
-                        backgroundColor: AppColors.missedSoft,
-                        side: const BorderSide(color: AppColors.missed),
-                      ),
-                      onPressed: () => _missToday(task),
-                      icon: const Icon(Icons.event_busy),
-                      label: const Text('Miss today'),
-                    ),
-                  ],
-                ],
+                ),
               ),
             ),
           ),

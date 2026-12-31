@@ -29,6 +29,15 @@ class EventsScreen extends ConsumerWidget {
       return n.isEmpty ? DateTime(9999) : n.first;
     }
 
+    // The event coming up soonest.
+    Task? nextUp;
+    for (final t in events) {
+      if (t.upcoming(now, count: 1).isEmpty && !t.isScheduledOn(now)) continue;
+      if (nextUp == null || nextOf(t).isBefore(nextOf(nextUp))) nextUp = t;
+    }
+
+    final next = nextUp;
+
     List<Task> sorted(Repeat repeat) =>
         events.where((t) => t.repeat == repeat).toList()
           ..sort((a, b) => nextOf(a).compareTo(nextOf(b)));
@@ -58,11 +67,6 @@ class EventsScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Events')),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _open(context),
-        icon: const Icon(Icons.add),
-        label: const Text('New event'),
-      ),
       body: events.isEmpty
           ? Center(
               child: Padding(
@@ -70,10 +74,10 @@ class EventsScreen extends ConsumerWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.event_available_outlined,
-                        size: 56, color: context.pal.accent),
-                    const SizedBox(height: 16),
-                    const Text('No events yet', style: TextStyle(fontSize: 18)),
+                    const EmptyArt(icon: Icons.cake_outlined),
+                    const SizedBox(height: 20),
+                    Text('No events yet',
+                        style: Theme.of(context).textTheme.headlineSmall),
                     const SizedBox(height: 6),
                     Text(
                       'Add birthdays, anniversaries and other dates, once or repeating.',
@@ -85,8 +89,13 @@ class EventsScreen extends ConsumerWidget {
               ),
             )
           : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
               children: [
+                if (next != null)
+                  _NextUpCard(
+                      task: next,
+                      now: now,
+                      onTap: () => _open(context, existing: next)),
                 section('Every year', sorted(Repeat.yearly)),
                 section('Every month', sorted(Repeat.monthly)),
                 section('One time', sorted(Repeat.once)),
@@ -112,7 +121,9 @@ class _EventTile extends StatelessWidget {
     final theme = Theme.of(context);
     final countdown = EventInfo.countdown(task, now);
     final soon = countdown == 'Today' || countdown == 'Tomorrow';
+    final base = _hueOfEvent(task);
     return Panel(
+      color: softTint(context, base),
       onTap: onTap,
       child: Row(
         children: [
@@ -120,17 +131,19 @@ class _EventTile extends StatelessWidget {
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-              color: context.pal.accentSoft,
+              color: base.withAlpha(70),
               shape: BoxShape.circle,
             ),
-            child: Icon(EventInfo.icon(task), color: context.pal.accent),
+            child: Icon(EventInfo.icon(task), color: base),
           ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(task.title, style: theme.textTheme.titleMedium),
+                Text(task.title,
+                    style: theme.textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 4),
                 Text(
                   EventInfo.subtitle(task, now),
@@ -149,6 +162,79 @@ class _EventTile extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Birthdays pink, yearly lilac, monthly sky, one-time amber.
+Color _hueOfEvent(Task t) {
+  if (t.type == TaskType.birthday) return pastelHues[4];
+  switch (t.repeat) {
+    case Repeat.yearly:
+      return pastelHues[1];
+    case Repeat.monthly:
+      return pastelHues[3];
+    case Repeat.once:
+    case Repeat.daily:
+    case Repeat.weekdays:
+      return pastelHues[5];
+  }
+}
+
+/// Big card for the event that is coming up soonest.
+class _NextUpCard extends StatelessWidget {
+  const _NextUpCard({required this.task, required this.now, required this.onTap});
+
+  final Task task;
+  final DateTime now;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final countdown = EventInfo.countdown(task, now) ?? '';
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: GestureDetector(
+        onTap: onTap,
+        child: HeroCard(
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('NEXT UP',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                            color: context.pal.muted, letterSpacing: 1.2)),
+                    const SizedBox(height: 6),
+                    Text(task.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleLarge
+                            ?.copyWith(fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 4),
+                    Text(EventInfo.subtitle(task, now),
+                        style: TextStyle(color: context.pal.muted)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: context.pal.surface.withAlpha(210),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Text(countdown,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w800, fontSize: 15)),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

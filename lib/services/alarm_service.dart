@@ -7,6 +7,7 @@ import 'package:timezone/timezone.dart' as tz;
 import '../core/date_utils.dart';
 import '../models/subtask.dart';
 import '../models/task.dart';
+import 'background_actions.dart';
 import 'ringtone_picker.dart';
 
 /// [actionId] is 'done' or 'snooze' when a notification button was tapped, else null.
@@ -27,12 +28,54 @@ typedef ResponseHandler = void Function(String payload, String? actionId);
 class AlarmService {
   final _plugin = FlutterLocalNotificationsPlugin();
 
+  /// Length of the notification's Snooze button (Settings changes it).
+  int snoozeMinutes = 5;
+
   static const _snoozeSlot = 8;
   static const _timerSlot = 9;
   static const _dayMs = 24 * 60 * 60 * 1000;
   static const _weekMs = 7 * _dayMs;
 
   int _id(int taskId, int slot) => taskId * 10 + slot;
+
+  /// Ids for the extra daily times: 500000000 + task * 100 + index * 8 + weekday
+  /// (weekday 0 = every day). Up to 4 extra times.
+  static const _maxExtra = 4;
+  int _extraId(int taskId, int index, int weekday) =>
+      500000000 + taskId * 100 + index * 8 + weekday;
+
+  Future<void> _scheduleExtras(Task task) async {
+    if (task.repeat != Repeat.daily && task.repeat != Repeat.weekdays) return;
+    for (var i = 0; i < task.extraTimes.length && i < _maxExtra; i++) {
+      final h = task.extraTimes[i] ~/ 60;
+      final m = task.extraTimes[i] % 60;
+      if (task.repeat == Repeat.daily) {
+        await _zoned(
+          task: task,
+          id: _extraId(task.id, i, 0),
+          title: task.title,
+          body: 'Time for your task',
+          when: _nextOccurrence(h, m),
+          payload: 'alarm:${task.id}',
+          match: DateTimeComponents.time,
+          repeatMs: _dayMs,
+        );
+      } else {
+        for (final wd in task.days) {
+          await _zoned(
+            task: task,
+            id: _extraId(task.id, i, wd),
+            title: task.title,
+            body: 'Time for your task',
+            when: _nextOccurrence(h, m, weekday: wd),
+            payload: 'alarm:${task.id}',
+            match: DateTimeComponents.dayOfWeekAndTime,
+            repeatMs: _weekMs,
+          );
+        }
+      }
+    }
+  }
 
   // ---------------------------------------------------------------- setup
 
@@ -56,6 +99,8 @@ class AlarmService {
           onResponse(payload, (action == null || action.isEmpty) ? null : action);
         }
       },
+      // "Done" on a task without subtasks runs here, without opening the app.
+      onDidReceiveBackgroundNotificationResponse: notificationBackground,
     );
   }
 
@@ -90,6 +135,28 @@ class AlarmService {
     await _cancelTaskSlots(task.id);
     final payload = 'alarm:${task.id}';
     const body = 'Time for your task';
+
+    // Paused (holiday): Android cannot skip days of a repeating alarm, so the
+    // repeating alarms stay cancelled and only the first occurrence after the
+    // pause is armed. Opening the app (or handling that alarm) re-arms the
+    // normal repeating alarms.
+    if (task.hasActivePause &&
+        (task.repeat == Repeat.daily || task.repeat == Repeat.weekdays)) {
+      final next = task.upcoming(DateTime.now(), count: 1);
+      if (next.isNotEmpty) {
+        await _zoned(
+          task: task,
+          id: _id(task.id, 0),
+          title: task.title,
+          body: body,
+          when: tz.TZDateTime.from(next.first, tz.local),
+          payload: payload,
+        );
+      }
+      return;
+    }
+
+    await _scheduleExtras(task);
 
     switch (task.repeat) {
       case Repeat.once:
@@ -180,6 +247,9 @@ class AlarmService {
     for (final t in tasks) {
       if (t.repeat == Repeat.monthly || t.repeat == Repeat.yearly) {
         await _scheduleDated(t);
+      } else if (t.pausedUntil != null) {
+        // Paused (or just resumed) tasks: arm the right alarms for today.
+        await scheduleTask(t);
       }
     }
   }
@@ -247,6 +317,29 @@ class AlarmService {
   /// The sound is stopped separately with [AlarmSound.stop].
   Future<void> dismiss(Task task) => scheduleTask(task);
 
+  /// Rings a sample alarm in 10 seconds (Settings → Test alarm). It uses its own
+  /// notification id and does nothing when tapped, so it never touches real tasks.
+  Future<void> scheduleTest() async {
+    final task = Task(
+      id: 90000000,
+      title: 'Test alarm',
+      hour: 0,
+      minute: 0,
+      repeat: Repeat.once,
+      createdOn: DateTime.now(),
+      ringSeconds: 15,
+    );
+    await _zoned(
+      task: task,
+      id: 900000000,
+      title: 'Test alarm',
+      body: 'If you can hear this, your alarms work.',
+      when: tz.TZDateTime.from(
+          DateTime.now().add(const Duration(seconds: 10)), tz.local),
+      payload: 'test',
+    );
+  }
+
   /// Rings again in [minutes].
   Future<void> snooze(Task task, int minutes) => rescheduleAt(
         task,
@@ -274,6 +367,12 @@ class AlarmService {
       await _plugin.cancel(_id(taskId, slot));
       await AlarmSound.cancel(_id(taskId, slot));
     }
+    for (var i = 0; i < _maxExtra; i++) {
+      for (var wd = 0; wd <= 7; wd++) {
+        await _plugin.cancel(_extraId(taskId, i, wd));
+        await AlarmSound.cancel(_extraId(taskId, i, wd));
+      }
+    }
   }
 
   // ----------------------------------------------------------- subtask timer
@@ -288,6 +387,12 @@ class AlarmService {
       );
 
   /// Cancels a pending timer alarm, or silences one that is ringing.
+  /// Cancels a pending snooze (the task was finished before it rang again).
+  Future<void> cancelSnooze(int taskId) async {
+    await _plugin.cancel(_id(taskId, _snoozeSlot));
+    await AlarmSound.cancel(_id(taskId, _snoozeSlot));
+  }
+
   Future<void> cancelTimer(int taskId) async {
     await _plugin.cancel(_id(taskId, _timerSlot));
     await AlarmSound.cancel(_id(taskId, _timerSlot));
@@ -323,13 +428,16 @@ class AlarmService {
           autoCancel: false,
           // Disappears by itself after this task's ring duration.
           timeoutAfter: task.ringSeconds * 1000,
-          // Buttons on the pop-up, so a task can be handled without opening the app.
+          // Buttons on the pop-up. "Done" only opens the app when the task has
+          // subtasks (so they can be ticked); otherwise it completes silently.
           actions: withActions
-              ? const [
-                  AndroidNotificationAction('snooze', 'Snooze 5 min',
-                      showsUserInterface: true),
+              ? [
+                  // Silent: runs in the background (background_actions.dart).
+                  AndroidNotificationAction('snooze', 'Snooze $snoozeMinutes min',
+                      showsUserInterface: false, cancelNotification: true),
                   AndroidNotificationAction('done', 'Done',
-                      showsUserInterface: true),
+                      showsUserInterface: task.hasSubtasks,
+                      cancelNotification: true),
                 ]
               : null,
         ),

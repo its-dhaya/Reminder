@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 /// Colours that stay the same in every theme.
 class AppColors {
-  static const missed = Color(0xFFEF4444);
-  static const missedSoft = Color(0x33EF4444);
+  static const missed = Color(0xFFE88A8A);
+  static const missedSoft = Color(0x33E88A8A);
 }
 
 /// One selectable theme: background, card colour, accent and secondary text.
@@ -29,8 +29,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
   Color get accentSoft => accent.withAlpha(51);
 
   @override
-  AppPalette copyWith(
-          {Color? bg, Color? surface, Color? accent, Color? muted}) =>
+  AppPalette copyWith({Color? bg, Color? surface, Color? accent, Color? muted}) =>
       AppPalette(
         id: id,
         name: name,
@@ -57,125 +56,26 @@ class AppPalette extends ThemeExtension<AppPalette> {
   }
 }
 
-const palettes = <AppPalette>[
-  AppPalette(
-    id: 'ocean',
-    name: 'Ocean',
-    brightness: Brightness.dark,
-    bg: Color(0xFF0B1220),
-    surface: Color(0xFF141C2E),
-    accent: Color(0xFF3B82F6),
-    muted: Color(0xFF94A3B8),
-  ),
-  AppPalette(
-    id: 'violet',
-    name: 'Violet',
-    brightness: Brightness.dark,
-    bg: Color(0xFF120E1F),
-    surface: Color(0xFF1C1630),
-    accent: Color(0xFF8B5CF6),
-    muted: Color(0xFFA39BB8),
-  ),
-  AppPalette(
-    id: 'forest',
-    name: 'Forest',
-    brightness: Brightness.dark,
-    bg: Color(0xFF0A1410),
-    surface: Color(0xFF12211A),
-    accent: Color(0xFF22C55E),
-    muted: Color(0xFF94A8A0),
-  ),
-  AppPalette(
-    id: 'sunset',
-    name: 'Sunset',
-    brightness: Brightness.dark,
-    bg: Color(0xFF16100B),
-    surface: Color(0xFF21170F),
-    accent: Color(0xFFF97316),
-    muted: Color(0xFFB3A394),
-  ),
-  AppPalette(
-    id: 'rose',
-    name: 'Rose',
-    brightness: Brightness.dark,
-    bg: Color(0xFF180D12),
-    surface: Color(0xFF24141B),
-    accent: Color(0xFFEC4899),
-    muted: Color(0xFFB89AA8),
-  ),
-  AppPalette(
-    id: 'amoled',
-    name: 'AMOLED',
-    brightness: Brightness.dark,
-    bg: Color(0xFF000000),
-    surface: Color(0xFF0F1012),
-    accent: Color(0xFF22D3EE),
-    muted: Color(0xFF8A9099),
-  ),
-  AppPalette(
-    id: 'midnight',
-    name: 'Midnight',
-    brightness: Brightness.dark,
-    bg: Color(0xFF0C0A1D),
-    surface: Color(0xFF16132E),
-    accent: Color(0xFF6366F1),
-    muted: Color(0xFF9A9AC4),
-  ),
-  AppPalette(
-    id: 'teal',
-    name: 'Teal',
-    brightness: Brightness.dark,
-    bg: Color(0xFF061719),
-    surface: Color(0xFF0E2528),
-    accent: Color(0xFF2DD4BF),
-    muted: Color(0xFF8FB3B0),
-  ),
-  AppPalette(
-    id: 'gold',
-    name: 'Gold',
-    brightness: Brightness.dark,
-    bg: Color(0xFF13110A),
-    surface: Color(0xFF1F1C10),
-    accent: Color(0xFFEAB308),
-    muted: Color(0xFFB5AE94),
-  ),
-  AppPalette(
-    id: 'coffee',
-    name: 'Coffee',
-    brightness: Brightness.dark,
-    bg: Color(0xFF14100D),
-    surface: Color(0xFF211A15),
-    accent: Color(0xFFC69C6D),
-    muted: Color(0xFFB2A597),
-  ),
-  AppPalette(
-    id: 'light',
-    name: 'Light',
-    brightness: Brightness.light,
-    bg: Color(0xFFF3F6FB),
-    surface: Color(0xFFFFFFFF),
-    accent: Color(0xFF2563EB),
-    muted: Color(0xFF64748B),
-  ),
-  AppPalette(
-    id: 'lavender',
-    name: 'Lavender',
-    brightness: Brightness.light,
-    bg: Color(0xFFF5F1FB),
-    surface: Color(0xFFFFFFFF),
-    accent: Color(0xFF7C3AED),
-    muted: Color(0xFF6B6480),
-  ),
-  AppPalette(
-    id: 'sage',
-    name: 'Sage',
-    brightness: Brightness.light,
-    bg: Color(0xFFEEF6F3),
-    surface: Color(0xFFFFFFFF),
-    accent: Color(0xFF0D9488),
-    muted: Color(0xFF5B7A74),
-  ),
-];
+/// The two looks. "System default" in Settings picks one of them to match the phone.
+const darkPalette = AppPalette(
+  id: 'dark',
+  name: 'Dark',
+  brightness: Brightness.dark,
+  bg: Color(0xFF050505),
+  surface: Color(0xFF161616),
+  accent: Color(0xFFFFFFFF),
+  muted: Color(0xFF8A8A8A),
+);
+
+const lightPalette = AppPalette(
+  id: 'light',
+  name: 'Light',
+  brightness: Brightness.light,
+  bg: Color(0xFFF0F0F0),
+  surface: Color(0xFFFFFFFF),
+  accent: Color(0xFF0A0A0A),
+  muted: Color(0xFF8C8C8C),
+);
 
 /// Soft fade + small upward slide when a page opens.
 class _SoftTransitions extends PageTransitionsBuilder {
@@ -201,10 +101,12 @@ class _SoftTransitions extends PageTransitionsBuilder {
   }
 }
 
-AppPalette paletteById(String? id) =>
-    palettes.firstWhere((p) => p.id == id, orElse: () => palettes.first);
-
 ThemeData buildTheme(AppPalette p) {
+  // "Ink": near-black in the light theme, near-white in the dark one. Used for
+  // text and for the big pill buttons.
+  final dark = p.brightness == Brightness.dark;
+  final ink = dark ? const Color(0xFFFFFFFF) : const Color(0xFF0A0A0A);
+  final onInk = dark ? const Color(0xFF050505) : Colors.white;
   final scheme = ColorScheme.fromSeed(
     seedColor: p.accent,
     brightness: p.brightness,
@@ -212,10 +114,16 @@ ThemeData buildTheme(AppPalette p) {
     primary: p.accent,
     onPrimary: p.accent.computeLuminance() > 0.5 ? Colors.black : Colors.white,
     surface: p.surface,
+    onSurface: ink,
+    secondaryContainer: dark ? const Color(0xFF2A2A2A) : const Color(0xFFE6E6E6),
+    onSecondaryContainer: ink,
+    surfaceTint: Colors.transparent,
   );
 
-  return ThemeData(
+  final base = ThemeData(
     useMaterial3: true,
+    // Plus Jakarta Sans when its files are added (see pubspec); otherwise the system font.
+    fontFamily: 'PlusJakartaSans',
     colorScheme: scheme,
     scaffoldBackgroundColor: p.bg,
     pageTransitionsTheme: const PageTransitionsTheme(
@@ -228,18 +136,26 @@ ThemeData buildTheme(AppPalette p) {
       centerTitle: false,
       titleTextStyle: TextStyle(
         color: scheme.onSurface,
-        fontSize: 22,
-        fontWeight: FontWeight.w700,
+        fontSize: 26,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.5,
       ),
     ),
+    // Big black (or white, in dark) pill buttons.
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        backgroundColor: ink,
+        foregroundColor: onInk,
+        minimumSize: const Size(64, 50),
+        shape: const StadiumBorder(),
+        textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        minimumSize: const Size(64, 46),
+        shape: const StadiumBorder(),
+        side: BorderSide(color: p.muted.withAlpha(90)),
       ),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
@@ -251,10 +167,23 @@ ThemeData buildTheme(AppPalette p) {
     ),
     extensions: [p],
   );
+
+  // Bolder, slightly tighter headings for a cleaner look.
+  final t = base.textTheme;
+  TextStyle? bold(TextStyle? x, double spacing) =>
+      x?.copyWith(fontWeight: FontWeight.w800, letterSpacing: spacing);
+  return base.copyWith(
+    textTheme: t.copyWith(
+      displayMedium: bold(t.displayMedium, -1),
+      displaySmall: bold(t.displaySmall, -0.8),
+      headlineMedium: bold(t.headlineMedium, -0.6),
+      headlineSmall: bold(t.headlineSmall, -0.4),
+      titleLarge: bold(t.titleLarge, -0.3),
+    ),
+  );
 }
 
 /// context.pal.accent, context.pal.muted, ... follow the selected theme.
 extension PaletteContext on BuildContext {
-  AppPalette get pal =>
-      Theme.of(this).extension<AppPalette>() ?? palettes.first;
+  AppPalette get pal => Theme.of(this).extension<AppPalette>() ?? darkPalette;
 }

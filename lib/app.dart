@@ -55,7 +55,7 @@ Future<void> _quickAction(
   await alarms.dismiss(task);
 
   if (action == 'snooze') {
-    await alarms.snooze(task, 5);
+    await alarms.snooze(task, alarms.snoozeMinutes);
   } else {
     final record = container
             .read(recordsProvider)[recordKey(task.id, DateTime.now())] ??
@@ -64,7 +64,7 @@ Future<void> _quickAction(
       await container.read(recordsProvider.notifier).setDone(task, true);
     } else {
       // Subtasks are still open: show the checklist instead of completing.
-      _push(TaskDetailScreen(taskId: task.id));
+      _push(TaskDetailScreen(taskId: task.id), 'detail:${task.id}');
       return;
     }
   }
@@ -75,14 +75,29 @@ void openPayload(String payload) {
   final taskId = _taskIdOf(payload);
   if (taskId == null) return;
   if (payload.startsWith('alarm:')) {
-    _push(AlarmScreen(taskId: taskId));
+    _push(AlarmScreen(taskId: taskId), 'alarm:$taskId');
   } else if (payload.startsWith('timer:') || payload.startsWith('headsup:')) {
-    _push(TaskDetailScreen(taskId: taskId));
+    _push(TaskDetailScreen(taskId: taskId), 'detail:$taskId');
   }
 }
 
-void _push(Widget page) {
-  navigatorKey.currentState?.push(MaterialPageRoute(builder: (_) => page));
+/// Opens a page coming from a notification. The stack is reset to
+/// Home -> [page], so one Back always returns to Home (before, every alarm,
+/// timer or Done tap piled another page on top). If that same page is already
+/// showing, nothing happens.
+void _push(Widget page, String name) {
+  final nav = navigatorKey.currentState;
+  if (nav == null) return;
+  String? topName;
+  nav.popUntil((r) {
+    topName = r.settings.name;
+    return true; // only peeks at the top route, never pops
+  });
+  if (topName == name) return;
+  nav.pushAndRemoveUntil(
+    MaterialPageRoute(settings: RouteSettings(name: name), builder: (_) => page),
+    (r) => r.isFirst,
+  );
 }
 
 class ReminderApp extends ConsumerWidget {
@@ -91,13 +106,17 @@ class ReminderApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
-    var palette = paletteById(ref.watch(themeProvider));
-    if (settings.accent != null) palette = palette.copyWith(accent: settings.accent);
+    final mode = ref.watch(themeProvider);
+    // Your accent colour (if any) applies to both the light and the dark look.
+    // Black and white only: the accent picker is gone, so palettes are used as is.
+    AppPalette tinted(AppPalette p) => p;
     return MaterialApp(
       title: 'Reminder',
       debugShowCheckedModeBanner: false,
       navigatorKey: navigatorKey,
-      theme: buildTheme(palette),
+      theme: buildTheme(tinted(lightPalette)),
+      darkTheme: buildTheme(tinted(darkPalette)),
+      themeMode: themeModeOf(mode),
       // Text size setting, on top of the phone's own font size.
       builder: (context, child) {
         final mq = MediaQuery.of(context);

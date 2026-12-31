@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/date_utils.dart';
 import '../../core/haptics.dart';
+import '../../core/task_icons.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../models/subtask.dart';
 import '../../models/task.dart';
+import '../../providers/settings_provider.dart';
 import '../../providers/task_provider.dart';
 import '../../services/ringtone_picker.dart';
+import 'sound_chooser.dart';
 import 'preset_sheet.dart';
 import 'subtask_dialog.dart';
 
@@ -36,6 +38,9 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen> {
   String? _soundUri;
   String? _soundName;
   late int _ringSeconds;
+  String? _icon;
+  late int _target;
+  late List<int> _extra;
 
   static const _ringOptions = [30, 60, 120, 300, 600];
 
@@ -52,9 +57,58 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen> {
     _days = {...?t?.days};
     _date = t?.date ?? dateOnly(widget.initialDate ?? DateTime.now());
     _subtasks = [...?t?.subtasks];
-    _soundUri = t?.soundUri;
-    _soundName = t?.soundName;
-    _ringSeconds = t?.ringSeconds ?? 120;
+    // New tasks start from the defaults chosen in Settings.
+    final defaults = ref.read(settingsProvider);
+    _soundUri = t == null ? defaults.defaultSoundUri : t.soundUri;
+    _soundName = t == null ? defaults.defaultSoundName : t.soundName;
+    _ringSeconds = t?.ringSeconds ?? defaults.defaultRingSeconds;
+    _icon = t?.icon;
+    _target = t?.target ?? 1;
+    _extra = [...?t?.extraTimes];
+    _initialSig = _signature(); // snapshot to detect unsaved changes
+  }
+
+  late String _initialSig;
+
+  String _signature() => [
+        _title.text.trim(),
+        _icon ?? '',
+        _time.hour,
+        _time.minute,
+        _repeat.name,
+        (_days.toList()..sort()).join(','),
+        dateOnly(_date).toIso8601String(),
+        _subtasks.map((s) => '${s.id}:${s.name}:${s.seconds}').join('|'),
+        _soundUri ?? '',
+        _ringSeconds,
+        _target,
+        _extra.join(','),
+      ].join('~');
+
+  /// Back button / swipe: ask before throwing away unsaved changes.
+  Future<void> _confirmLeave() async {
+    if (_signature() == _initialSig) {
+      Navigator.of(context).pop();
+      return;
+    }
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Discard changes?'),
+        content: const Text('What you changed has not been saved.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Keep editing'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    if (discard == true && mounted) Navigator.of(context).pop();
   }
 
   @override
@@ -87,54 +141,12 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen> {
   String _ringLabel(int s) => s < 60 ? '$s sec' : '${s ~/ 60} min';
 
   Future<void> _chooseSound() async {
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.notifications_active_outlined),
-              title: const Text('Default alarm sound'),
-              onTap: () => Navigator.of(ctx).pop('default'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.library_music_outlined),
-              title: const Text('Phone ringtones'),
-              onTap: () => Navigator.of(ctx).pop('system'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.folder_open_outlined),
-              title: const Text('Choose a file from storage'),
-              onTap: () => Navigator.of(ctx).pop('file'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (choice == null) return;
-
-    if (choice == 'default') {
-      setState(() {
-        _soundUri = null;
-        _soundName = null;
-      });
-      return;
-    }
-
-    try {
-      final picked = choice == 'system'
-          ? await RingtonePicker.pickSystem(current: _soundUri)
-          : await RingtonePicker.pickFile();
-      if (picked != null) {
-        setState(() {
-          _soundUri = picked.uri;
-          _soundName = picked.name;
-        });
-      }
-    } on PlatformException catch (e) {
-      _toast(e.message ?? 'Could not use that sound');
-    }
+    final picked = await chooseSound(context, current: _soundUri);
+    if (picked == null) return;
+    setState(() {
+      _soundUri = picked.uri;
+      _soundName = picked.name;
+    });
   }
 
   /// Sets the time to "now + [minutes]". For a new task it also becomes a
@@ -229,9 +241,25 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen> {
       soundUri: _soundUri,
       soundName: _soundName,
       ringSeconds: _ringSeconds,
+      icon: _icon,
+      pinned: old?.pinned ?? false,
+      pausedFrom: old?.pausedFrom,
+      pausedUntil: old?.pausedUntil,
+      target: _target,
+      extraTimes: (_repeat == Repeat.daily || _repeat == Repeat.weekdays)
+          ? _extra
+          : const [],
     );
     await notifier.save(task);
     if (mounted) Navigator.of(context).pop();
+  }
+
+  Future<void> _addExtraTime() async {
+    final t = await showTimePicker(context: context, initialTime: _time);
+    if (t == null) return;
+    final v = t.hour * 60 + t.minute;
+    if (v == _time.hour * 60 + _time.minute || _extra.contains(v)) return;
+    setState(() => _extra = [..._extra, v]..sort());
   }
 
   @override
@@ -239,7 +267,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen> {
     final theme = Theme.of(context);
     final editing = widget.existing != null;
 
-    return Scaffold(
+    final page = Scaffold(
       appBar: AppBar(title: Text(editing ? 'Edit task' : 'New task')),
       body: ListView(
         padding: const EdgeInsets.all(16),
@@ -254,31 +282,49 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen> {
               border: OutlineInputBorder(),
             ),
           ),
-          const SizedBox(height: 16),
-          Panel(
-            onTap: _pickTime,
-            child: Row(
+          const SizedBox(height: 14),
+          SizedBox(
+            height: 50,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
               children: [
-                Icon(Icons.access_time, color: context.pal.accent),
-                const SizedBox(width: 12),
-                Text(formatClock(_time.hour, _time.minute),
-                    style: theme.textTheme.headlineSmall),
-                const Spacer(),
-                Text('Time', style: TextStyle(color: context.pal.muted)),
+                for (final e in taskIcons.entries)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: GestureDetector(
+                      // Tap the chosen icon again to clear it.
+                      onTap: () =>
+                          setState(() => _icon = _icon == e.key ? null : e.key),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        width: 50,
+                        height: 50,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: _icon == e.key
+                              ? context.pal.accent
+                              : context.pal.surface,
+                        ),
+                        child: Icon(
+                          e.value,
+                          color: _icon == e.key
+                              ? (context.pal.accent.computeLuminance() > 0.5
+                                  ? Colors.black
+                                  : Colors.white)
+                              : context.pal.muted,
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
-          const SizedBox(height: 10),
-          // Quick "in X minutes" buttons for urgent reminders.
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final m in const [5, 15, 30, 60])
-                ActionChip(
-                  label: Text(m < 60 ? '+$m min' : '+1 hr'),
-                  onPressed: () => _setIn(m),
-                ),
-            ],
+          const SizedBox(height: 16),
+          TimeHero(
+            time: _time,
+            onPick: _pickTime,
+            onSet: (t) => setState(() => _time = t),
+            onIn: _setIn,
           ),
           const SectionLabel('Repeat'),
           SegmentedButton<Repeat>(
@@ -304,23 +350,86 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen> {
               ),
             ),
           if (_repeat == Repeat.weekdays)
+            Panel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text('Remind me on', style: theme.textTheme.titleSmall),
+                      const Spacer(),
+                      Text('${_days.length} days',
+                          style: TextStyle(color: context.pal.muted)),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      for (var i = 0; i < 7; i++)
+                        DayDot(
+                          letter: weekdayShort[i].substring(0, 1),
+                          on: _days.contains(i + 1),
+                          onTap: () => setState(() {
+                            if (_days.contains(i + 1)) {
+                              _days.remove(i + 1);
+                            } else {
+                              _days.add(i + 1);
+                            }
+                          }),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          if (_repeat == Repeat.daily || _repeat == Repeat.weekdays) ...[
+            const SectionLabel('More times a day (optional)'),
             Wrap(
               spacing: 8,
+              runSpacing: 8,
               children: [
-                for (var i = 0; i < 7; i++)
-                  FilterChip(
-                    label: Text(weekdayShort[i]),
-                    selected: _days.contains(i + 1),
-                    onSelected: (on) => setState(() {
-                      if (on) {
-                        _days.add(i + 1);
-                      } else {
-                        _days.remove(i + 1);
-                      }
-                    }),
+                for (final v in _extra)
+                  InputChip(
+                    label: Text(formatClock(v ~/ 60, v % 60)),
+                    onDeleted: () => setState(() => _extra.remove(v)),
+                  ),
+                if (_extra.length < 4)
+                  ActionChip(
+                    avatar: const Icon(Icons.add, size: 18),
+                    label: const Text('Add time'),
+                    onPressed: _addExtraTime,
                   ),
               ],
             ),
+          ],
+          const SectionLabel('Goal per day (optional)'),
+          Panel(
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _target <= 1
+                        ? 'Just once (a normal task)'
+                        : 'Do it $_target times a day',
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+                IconButton(
+                  onPressed: _target > 1 ? () => setState(() => _target--) : null,
+                  icon: const Icon(Icons.remove_circle_outline),
+                ),
+                Text('$_target',
+                    style: theme.textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w800)),
+                IconButton(
+                  onPressed:
+                      _target < 99 ? () => setState(() => _target++) : null,
+                  icon: const Icon(Icons.add_circle_outline),
+                ),
+              ],
+            ),
+          ),
           const SectionLabel('Alarm'),
           Panel(
             onTap: _chooseSound,
@@ -451,6 +560,13 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen> {
           ),
         ),
       ),
+    );
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _confirmLeave();
+      },
+      child: page,
     );
   }
 }

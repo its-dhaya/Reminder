@@ -1,21 +1,25 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme.dart';
+import '../../providers/services_provider.dart';
+import '../../providers/task_provider.dart';
 import '../shell/main_shell.dart';
+import '../welcome/welcome_screen.dart';
 
 /// Shows the app icon for one second, then fades into the home page.
 /// The swap happens in place, so an alarm page pushed on top (cold start from
 /// an alarm) is not disturbed.
-class SplashGate extends StatefulWidget {
+class SplashGate extends ConsumerStatefulWidget {
   const SplashGate({super.key});
 
   @override
-  State<SplashGate> createState() => _SplashGateState();
+  ConsumerState<SplashGate> createState() => _SplashGateState();
 }
 
-class _SplashGateState extends State<SplashGate> {
+class _SplashGateState extends ConsumerState<SplashGate> {
   bool _ready = false;
   Timer? _timer;
 
@@ -23,8 +27,23 @@ class _SplashGateState extends State<SplashGate> {
   void initState() {
     super.initState();
     _timer = Timer(const Duration(seconds: 1), () {
-      if (mounted) setState(() => _ready = true);
+      if (!mounted) return;
+      setState(() => _ready = true);
+      _maybeWelcome();
     });
+  }
+
+  /// First run on a fresh install (no tasks yet): show the short welcome tour once.
+  void _maybeWelcome() {
+    final storage = ref.read(storageProvider);
+    if (storage.welcomeDone) return;
+    if (ref.read(tasksProvider).isNotEmpty) {
+      storage.setWelcomeDone(); // existing user: never show it
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const WelcomeScreen()),
+    );
   }
 
   @override

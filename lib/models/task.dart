@@ -26,6 +26,12 @@ class Task {
     this.type = TaskType.task,
     this.birthYear,
     this.headsUp = false,
+    this.icon,
+    this.pausedFrom,
+    this.pausedUntil,
+    this.target = 1,
+    this.extraTimes = const [],
+    this.pinned = false,
   });
 
   final int id;
@@ -61,6 +67,89 @@ class Task {
 
   /// Events only: also send a quiet notification the evening before (8 PM).
   final bool headsUp;
+
+  /// Key into taskIcons (core/task_icons.dart). null = no icon picked.
+  final String? icon;
+
+  /// Pause (holiday / sick days): from [pausedFrom] to [pausedUntil], both
+  /// included. In that range the task is not scheduled, so nothing rings and
+  /// the streak neither grows nor breaks.
+  final DateTime? pausedFrom;
+  final DateTime? pausedUntil;
+
+  /// Times it must be done per day. 1 = a normal task, more = a counted habit
+  /// (8 glasses of water).
+  final int target;
+
+  /// More reminder times each day, as minutes after midnight (daily / custom days only).
+  final List<int> extraTimes;
+
+  bool get isCounted => target > 1;
+
+  /// Pinned tasks are listed first on Home.
+  final bool pinned;
+
+  Task withPinned(bool value) => Task(
+        id: id,
+        title: title,
+        hour: hour,
+        minute: minute,
+        repeat: repeat,
+        days: days,
+        date: date,
+        createdOn: createdOn,
+        subtasks: subtasks,
+        soundUri: soundUri,
+        soundName: soundName,
+        ringSeconds: ringSeconds,
+        type: type,
+        birthYear: birthYear,
+        headsUp: headsUp,
+        icon: icon,
+        pausedFrom: pausedFrom,
+        pausedUntil: pausedUntil,
+        target: target,
+        extraTimes: extraTimes,
+        pinned: value,
+      );
+
+  bool isPausedOn(DateTime day) {
+    final a = pausedFrom, b = pausedUntil;
+    if (a == null || b == null) return false;
+    final d = dateOnly(day);
+    return !d.isBefore(dateOnly(a)) && !d.isAfter(dateOnly(b));
+  }
+
+  /// Paused today or in the future.
+  bool get hasActivePause {
+    final b = pausedUntil;
+    return b != null && !dateOnly(b).isBefore(dateOnly(DateTime.now()));
+  }
+
+  /// Copy with a new pause range (null, null = resume).
+  Task withPause(DateTime? from, DateTime? until) => Task(
+        id: id,
+        title: title,
+        hour: hour,
+        minute: minute,
+        repeat: repeat,
+        days: days,
+        date: date,
+        createdOn: createdOn,
+        subtasks: subtasks,
+        soundUri: soundUri,
+        soundName: soundName,
+        ringSeconds: ringSeconds,
+        type: type,
+        birthYear: birthYear,
+        headsUp: headsUp,
+        icon: icon,
+        pausedFrom: from,
+        pausedUntil: until,
+        target: target,
+        extraTimes: extraTimes,
+        pinned: pinned,
+      );
 
   /// Everything created on the Events tab (one-time, monthly or yearly).
   bool get isEvent =>
@@ -102,6 +191,7 @@ class Task {
   bool isScheduledOn(DateTime day) {
     final d = dateOnly(day);
     if (d.isBefore(dateOnly(createdOn))) return false;
+    if (isPausedOn(d)) return false;
     switch (repeat) {
       case Repeat.once:
         final when = date;
@@ -160,6 +250,12 @@ class Task {
         'type': type.name,
         'birthYear': birthYear,
         'headsUp': headsUp,
+        'icon': icon,
+        'pausedFrom': pausedFrom?.toIso8601String(),
+        'pausedUntil': pausedUntil?.toIso8601String(),
+        'target': target,
+        'extraTimes': extraTimes,
+        'pinned': pinned,
       };
 
   factory Task.fromJson(Map<String, dynamic> j) => Task(
@@ -180,6 +276,18 @@ class Task {
         type: TaskType.values.asNameMap()[j['type']] ?? TaskType.task,
         birthYear: j['birthYear'] as int?,
         headsUp: (j['headsUp'] as bool?) ?? false,
+        icon: j['icon'] as String?,
+        pausedFrom: j['pausedFrom'] == null
+            ? null
+            : DateTime.parse(j['pausedFrom'] as String),
+        pausedUntil: j['pausedUntil'] == null
+            ? null
+            : DateTime.parse(j['pausedUntil'] as String),
+        target: (j['target'] as int?) ?? 1,
+        extraTimes: ((j['extraTimes'] as List?) ?? const [])
+            .map((e) => e as int)
+            .toList(),
+        pinned: (j['pinned'] as bool?) ?? false,
       );
 }
 

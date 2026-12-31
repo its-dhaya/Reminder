@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/date_utils.dart';
 import '../../core/haptics.dart';
+import '../../core/task_icons.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../models/task.dart';
@@ -15,9 +16,9 @@ import '../events/event_info.dart';
 import '../task_detail/task_detail_screen.dart';
 
 /// Colour of the event dot (tasks use the theme accent).
-const _eventColor = Color(0xFFF59E0B);
+const _eventColor = Color(0xFF8C8C8C);
 
-/// A month grid. Dots: accent = one-time task, amber = event.
+/// A month grid. Dots: solid = one-time task, grey = event.
 /// Tap a day to see everything due on it.
 class CalendarScreen extends ConsumerStatefulWidget {
   const CalendarScreen({super.key});
@@ -85,36 +86,43 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
         children: [
-          _MonthHeader(
-            month: _month,
-            onPrev: () => _shift(-1),
-            onNext: () => _shift(1),
-            onTitle: _jump,
-          ),
-          const SizedBox(height: 8),
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            // Swipe left / right to change month.
-            onHorizontalDragEnd: (d) {
-              final v = d.primaryVelocity ?? 0;
-              if (v < -200) _shift(1);
-              if (v > 200) _shift(-1);
-            },
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 250),
-              child: _MonthGrid(
-                key: ValueKey('${_month.year}-${_month.month}'),
-                month: _month,
-                today: today,
-                selected: _selected,
-                tasks: tasks,
-                onSelect: (d) {
-                  Haptics.tap();
-                  setState(() => _selected = d);
-                },
-              ),
+          Panel(
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+            child: Column(
+              children: [
+                _MonthHeader(
+                  month: _month,
+                  onPrev: () => _shift(-1),
+                  onNext: () => _shift(1),
+                  onTitle: _jump,
+                ),
+                const SizedBox(height: 8),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  // Swipe left / right to change month.
+                  onHorizontalDragEnd: (d) {
+                    final v = d.primaryVelocity ?? 0;
+                    if (v < -200) _shift(1);
+                    if (v > 200) _shift(-1);
+                  },
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 250),
+                    child: _MonthGrid(
+                      key: ValueKey('${_month.year}-${_month.month}'),
+                      month: _month,
+                      today: today,
+                      selected: _selected,
+                      tasks: tasks,
+                      onSelect: (d) {
+                        Haptics.tap();
+                        setState(() => _selected = d);
+                      },
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
           SectionLabel(
@@ -276,6 +284,7 @@ class _MonthGrid extends StatelessWidget {
     }
 
     final pal = context.pal;
+    final onSel = pal.accent.computeLuminance() > 0.5 ? Colors.black : Colors.white;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => onSelect(date),
@@ -285,7 +294,7 @@ class _MonthGrid extends StatelessWidget {
         margin: const EdgeInsets.all(2),
         decoration: BoxDecoration(
           color: isSelected ? pal.accent : Colors.transparent,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(18),
           border: isToday && !isSelected
               ? Border.all(color: pal.accent, width: 1.5)
               : null,
@@ -310,8 +319,8 @@ class _MonthGrid extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  if (hasTask) _dot(isSelected ? Colors.white : pal.accent),
-                  if (hasEvent) _dot(isSelected ? Colors.white : _eventColor),
+                  if (hasTask) _dot(isSelected ? onSel : pal.accent),
+                  if (hasEvent) _dot(isSelected ? onSel.withAlpha(150) : _eventColor),
                 ],
               ),
             ),
@@ -347,22 +356,48 @@ class _DayItem extends StatelessWidget {
     final theme = Theme.of(context);
     final pal = context.pal;
 
-    Widget leading;
+    final base = task.isEvent ? _eventColor : hueFor(task.id);
+    IconData iconData;
+    Color circle = base;
     if (task.isEvent) {
-      leading = Icon(EventInfo.icon(task), color: _eventColor);
+      iconData = EventInfo.icon(task);
     } else if (status == DayStatus.done) {
-      leading = Icon(Icons.check_circle, color: pal.accent);
+      iconData = Icons.check;
+      circle = Theme.of(context).colorScheme.onSurface;
     } else if (status == DayStatus.missed) {
-      leading = const Icon(Icons.cancel, color: AppColors.missed);
+      iconData = Icons.close;
+      circle = AppColors.missed;
     } else {
-      leading = Icon(Icons.radio_button_unchecked, color: pal.muted);
+      iconData = iconOfTask(task);
     }
+    final leading = Container(
+      width: 42,
+      height: 42,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: (status == DayStatus.done || status == DayStatus.missed) &&
+                !task.isEvent
+            ? circle
+            : circle.withAlpha(60),
+      ),
+      child: Icon(
+        iconData,
+        size: 22,
+        color: (status == DayStatus.done || status == DayStatus.missed) &&
+                !task.isEvent
+            ? (status == DayStatus.done
+                ? Theme.of(context).colorScheme.surface
+                : Colors.white)
+            : circle,
+      ),
+    );
 
     final sub = task.isEvent
         ? EventInfo.subtitle(task, day)
         : '${task.timeLabel} · ${task.repeatLabel}';
 
     return Panel(
+      color: softTint(context, base),
       onTap: onTap,
       child: Row(
         children: [
@@ -372,7 +407,9 @@ class _DayItem extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(task.title, style: theme.textTheme.titleMedium),
+                Text(task.title,
+                    style: theme.textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 4),
                 Text(sub,
                     style: theme.textTheme.bodySmall?.copyWith(color: pal.muted)),

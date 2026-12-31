@@ -85,3 +85,56 @@ HabitStats computeStats(
   return HabitStats(
       current: run, best: best, missed: missed, completed: completed);
 }
+
+/// How many of the day's tasks (events excluded) were finished.
+class DayTally {
+  const DayTally(this.done, this.scheduled);
+
+  final int done;
+  final int scheduled;
+
+  double get fraction => scheduled == 0 ? 0 : done / scheduled;
+}
+
+DayTally tallyOn(
+  List<Task> tasks,
+  Map<String, DayRecord> records,
+  DateTime day,
+  DateTime today,
+) {
+  var done = 0;
+  var scheduled = 0;
+  final d = dateOnly(day);
+  for (final t in tasks) {
+    if (t.isEvent) continue;
+    if (d.isBefore(dateOnly(t.createdOn))) continue;
+    final s = statusOn(t, records, d, today);
+    if (s == DayStatus.none) continue;
+    scheduled++;
+    if (s == DayStatus.done) done++;
+  }
+  return DayTally(done, scheduled);
+}
+
+/// Days in a row on which every scheduled task was finished.
+/// Days with nothing scheduled are skipped; a still-open today does not break it.
+int dayStreak(
+  List<Task> tasks,
+  Map<String, DayRecord> records,
+  DateTime today,
+) {
+  var run = 0;
+  var d = dateOnly(today);
+  for (var i = 0; i < 400; i++) {
+    final t = tallyOn(tasks, records, d, today);
+    if (t.scheduled > 0) {
+      if (t.done == t.scheduled) {
+        run++;
+      } else if (i > 0) {
+        break;
+      }
+    }
+    d = DateTime(d.year, d.month, d.day - 1);
+  }
+  return run;
+}

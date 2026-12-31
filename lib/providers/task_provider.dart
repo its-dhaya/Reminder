@@ -33,6 +33,16 @@ class TasksNotifier extends Notifier<List<Task>> {
     await ref.read(timerProvider.notifier).discardIfMissing(task);
   }
 
+  /// Deletes the task and returns a function that brings it back (alarms and history too).
+  Future<Future<void> Function()> removeUndoable(Task task) async {
+    final saved = ref.read(recordsProvider.notifier).forTask(task.id);
+    await remove(task);
+    return () async {
+      await save(task);
+      await ref.read(recordsProvider.notifier).restoreRecords(saved);
+    };
+  }
+
   Future<void> remove(Task task) async {
     await ref.read(timerProvider.notifier).discardForTask(task.id);
     state = state.where((t) => t.id != task.id).toList();

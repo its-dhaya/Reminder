@@ -49,6 +49,45 @@ class _AddEventScreenState extends ConsumerState<AddEventScreen> {
     _repeat = t == null ? true : t.repeat != Repeat.once;
     _monthly = t?.repeat == Repeat.monthly;
     _headsUp = t?.headsUp ?? true;
+    _initialSig = _signature(); // snapshot to detect unsaved changes
+  }
+
+  late String _initialSig;
+
+  String _signature() => [
+        _title.text.trim(),
+        dateOnly(_date).toIso8601String(),
+        _time.hour,
+        _time.minute,
+        _repeat,
+        _monthly,
+        _headsUp,
+      ].join('~');
+
+  /// Back button / swipe: ask before throwing away unsaved changes.
+  Future<void> _confirmLeave() async {
+    if (_signature() == _initialSig) {
+      Navigator.of(context).pop();
+      return;
+    }
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Discard changes?'),
+        content: const Text('What you changed has not been saved.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Keep editing'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    if (discard == true && mounted) Navigator.of(context).pop();
   }
 
   @override
@@ -145,9 +184,11 @@ class _AddEventScreenState extends ConsumerState<AddEventScreen> {
         ],
       ),
     );
-    if (ok != true) return;
-    await ref.read(tasksProvider.notifier).remove(task);
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final undo = await ref.read(tasksProvider.notifier).removeUndoable(task);
     if (mounted) Navigator.of(context).pop();
+    showUndoDelete(messenger, task.title, undo);
   }
 
   @override
@@ -156,7 +197,7 @@ class _AddEventScreenState extends ConsumerState<AddEventScreen> {
     final editing = widget.existing != null;
     final d = _date;
 
-    return Scaffold(
+    final page = Scaffold(
       appBar: AppBar(
         title: Text(editing ? 'Edit event' : 'New event'),
         actions: [
@@ -268,6 +309,13 @@ class _AddEventScreenState extends ConsumerState<AddEventScreen> {
           ),
         ),
       ),
+    );
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _confirmLeave();
+      },
+      child: page,
     );
   }
 }

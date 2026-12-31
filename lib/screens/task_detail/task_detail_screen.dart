@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/date_utils.dart';
+import '../../core/task_icons.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../models/day_record.dart';
@@ -39,8 +40,40 @@ class TaskDetailScreen extends ConsumerWidget {
       ),
     );
     if (ok != true) return;
-    await ref.read(tasksProvider.notifier).remove(task);
+    if (!context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final undo = await ref.read(tasksProvider.notifier).removeUndoable(task);
     if (context.mounted) Navigator.of(context).pop();
+    showUndoDelete(messenger, task.title, undo);
+  }
+
+  Future<void> _editNote(BuildContext context, WidgetRef ref, Task task,
+      DayRecord record) async {
+    final c = TextEditingController(text: record.note);
+    final text = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Note for today'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          maxLines: 3,
+          maxLength: 200,
+          decoration: const InputDecoration(hintText: 'e.g. skipped, was sick'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(c.text),
+              child: const Text('Save')),
+        ],
+      ),
+    );
+    c.dispose();
+    if (text == null) return;
+    await ref.read(recordsProvider.notifier).setNote(task, text);
   }
 
   /// Saves a copy (own id, fresh subtask ids) and opens it for renaming.
@@ -67,6 +100,9 @@ class TaskDetailScreen extends ConsumerWidget {
       soundUri: task.soundUri,
       soundName: task.soundName,
       ringSeconds: task.ringSeconds,
+      icon: task.icon,
+      target: task.target,
+      extraTimes: task.extraTimes,
     );
     await notifier.save(copy);
     if (!context.mounted) return;
@@ -93,8 +129,18 @@ class TaskDetailScreen extends ConsumerWidget {
     final dueToday = task.isScheduledOn(now);
     final canComplete = dueToday && task.allSubtasksDone(record);
 
+    // The subtask of this task whose timer is counting down right now (if any).
+    Subtask? activeSub;
+    if (timer.active?.taskId == task.id) {
+      for (final s in task.subtasks) {
+        if (s.id == timer.active?.subtaskId) activeSub = s;
+      }
+    }
+
     String? hint;
-    if (!dueToday) {
+    if (task.isPausedOn(now)) {
+      hint = 'Paused for now. Resume it from the Habits tab.';
+    } else if (!dueToday) {
       hint = 'This task is not scheduled for today.';
     } else if (record.skipped) {
       hint = 'Marked as missed today.';
@@ -119,6 +165,14 @@ class TaskDetailScreen extends ConsumerWidget {
           ),
           if (!task.isEvent)
             IconButton(
+              tooltip: task.pinned ? 'Unpin' : 'Pin to top',
+              icon: Icon(task.pinned ? Icons.push_pin : Icons.push_pin_outlined),
+              onPressed: () => ref
+                  .read(tasksProvider.notifier)
+                  .save(task.withPinned(!task.pinned)),
+            ),
+          if (!task.isEvent)
+            IconButton(
               tooltip: 'Duplicate',
               icon: const Icon(Icons.copy_outlined),
               onPressed: () => _duplicate(context, ref, task),
@@ -134,18 +188,112 @@ class TaskDetailScreen extends ConsumerWidget {
         padding: const EdgeInsets.all(16),
         children: [
           const RingingBanner(),
-          Panel(
+          HeroCard(
             child: Row(
               children: [
-                Icon(Icons.alarm, color: context.pal.accent),
-                const SizedBox(width: 12),
-                Text(task.timeLabel, style: theme.textTheme.titleLarge),
-                const Spacer(),
-                Text(task.repeatLabel,
-                    style: TextStyle(color: context.pal.muted)),
+                if (pickedIconOf(task) != null) ...[
+                  Container(
+                    width: 52,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: context.pal.surface.withAlpha(210),
+                    ),
+                    child: Icon(pickedIconOf(task), color: hueFor(task.id)),
+                  ),
+                  const SizedBox(width: 14),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(task.timeLabel,
+                          style: theme.textTheme.headlineMedium
+                              ?.copyWith(fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      Text(task.repeatLabel,
+                          style: TextStyle(color: context.pal.muted)),
+                    ],
+                  ),
+                ),
+                if (task.hasSubtasks)
+                  RingProgress(
+                    size: 72,
+                    stroke: 8,
+                    value: record.subtasksDone
+                            .where((id) => task.subtasks.any((s) => s.id == id))
+                            .length /
+                        task.subtasks.length,
+                    child: Text(
+                      '${record.subtasksDone.where((id) => task.subtasks.any((s) => s.id == id)).length}/${task.subtasks.length}',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
               ],
             ),
           ),
+          if (!task.isEvent) ...[
+            const SizedBox(height: 12),
+            Panel(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => _editNote(context, ref, task, record),
+                child: Row(
+                  children: [
+                    Icon(Icons.edit_note, color: context.pal.muted),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        record.note.isEmpty ? 'Add a note for today' : record.note,
+                        style: TextStyle(
+                            color: record.note.isEmpty
+                                ? context.pal.muted
+                                : theme.colorScheme.onSurface),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          if (task.isCounted) ...[
+            const SizedBox(height: 12),
+            Panel(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  IconButton.outlined(
+                    onPressed: dueToday && record.count > 0
+                        ? () => ref
+                            .read(recordsProvider.notifier)
+                            .setCount(task, record.count - 1)
+                        : null,
+                    icon: const Icon(Icons.remove),
+                  ),
+                  Column(
+                    children: [
+                      Text('${record.count} / ${task.target}',
+                          style: theme.textTheme.headlineMedium
+                              ?.copyWith(fontWeight: FontWeight.w800)),
+                      Text('today', style: TextStyle(color: context.pal.muted)),
+                    ],
+                  ),
+                  IconButton.filled(
+                    onPressed: dueToday && record.count < task.target
+                        ? () => ref
+                            .read(recordsProvider.notifier)
+                            .setCount(task, record.count + 1)
+                        : null,
+                    icon: const Icon(Icons.add),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (activeSub != null) ...[
+            const SizedBox(height: 12),
+            _TimerHero(sub: activeSub, remaining: timer.remaining),
+          ],
           if (task.hasSubtasks) ...[
             const SectionLabel('Subtasks'),
             for (final sub in task.subtasks)
@@ -277,7 +425,8 @@ class _SubtaskRow extends ConsumerWidget {
               ),
             ),
             if (running)
-              FilledButton.tonal(
+              FilledButton(
+                style: softButtonStyle(context),
                 onPressed: ref.read(timerProvider.notifier).stop,
                 child: const Text('Stop'),
               )
@@ -290,6 +439,54 @@ class _SubtaskRow extends ConsumerWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Big countdown ring for the running subtask timer.
+class _TimerHero extends ConsumerWidget {
+  const _TimerHero({required this.sub, required this.remaining});
+
+  final Subtask sub;
+  final int remaining;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final total = sub.seconds <= 0 ? 1 : sub.seconds;
+    return HeroCard(
+      child: Column(
+        children: [
+          Text(sub.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 16),
+          RingProgress(
+            size: 190,
+            stroke: 14,
+            value: remaining / total,
+            duration: const Duration(milliseconds: 1000),
+            curve: Curves.linear,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(formatDuration(remaining < 0 ? 0 : remaining),
+                    style: theme.textTheme.displaySmall
+                        ?.copyWith(fontWeight: FontWeight.w800)),
+                Text('left', style: TextStyle(color: context.pal.muted)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+                style: softButtonStyle(context),
+            onPressed: ref.read(timerProvider.notifier).stop,
+            child: const Text('Finish early'),
+          ),
+        ],
       ),
     );
   }

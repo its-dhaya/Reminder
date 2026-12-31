@@ -2,11 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../../core/haptics.dart';
 import '../../core/theme.dart';
+import '../add_task/add_task_screen.dart';
 import '../calendar/calendar_screen.dart';
+import '../events/add_event_screen.dart';
 import '../events/events_screen.dart';
+import '../habits/habits_screen.dart';
 import '../home/home_screen.dart';
 
-/// Three tabs: Tasks, Calendar, Events. Each tab keeps its own state.
+/// Four tabs (Tasks, Calendar, Events, Habits) and a round + button in the middle
+/// of the bar. Each tab keeps its own state.
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
 
@@ -17,7 +21,12 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> {
   int _index = 0;
 
-  static const _pages = [HomeScreen(), CalendarScreen(), EventsScreen()];
+  static const _pages = [
+    HomeScreen(),
+    CalendarScreen(),
+    EventsScreen(),
+    HabitsScreen(),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -35,6 +44,14 @@ class _MainShellState extends State<MainShell> {
         onSelect: (i) {
           if (i != _index) Haptics.tap();
           setState(() => _index = i);
+        },
+        // + adds an event on the Events tab and a task everywhere else.
+        onAdd: () {
+          Haptics.tap();
+          Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) =>
+                _index == 2 ? const AddEventScreen() : const AddTaskScreen(),
+          ));
         },
       ),
     );
@@ -57,13 +74,16 @@ class _TabPage extends StatelessWidget {
       ignoring: !active,
       child: AnimatedOpacity(
         opacity: active ? 1 : 0,
-        duration: const Duration(milliseconds: 250),
+        duration: const Duration(milliseconds: 180),
         curve: Curves.easeOut,
         child: AnimatedSlide(
           offset: active ? Offset.zero : const Offset(0, 0.02),
-          duration: const Duration(milliseconds: 250),
+          duration: const Duration(milliseconds: 180),
           curve: Curves.easeOutCubic,
-          child: TickerMode(enabled: active, child: child),
+          // Own layer: the page is not repainted while it fades or slides.
+          child: RepaintBoundary(
+            child: TickerMode(enabled: active, child: child),
+          ),
         ),
       ),
     );
@@ -71,52 +91,85 @@ class _TabPage extends StatelessWidget {
 }
 
 /// A rounded bar that floats above the bottom edge and follows the theme.
-/// The selected tab gets an accent pill that shows its label.
+/// Two tabs, a round + button, two more tabs.
 class _FloatingNavBar extends StatelessWidget {
-  const _FloatingNavBar({required this.index, required this.onSelect});
+  const _FloatingNavBar({
+    required this.index,
+    required this.onSelect,
+    required this.onAdd,
+  });
 
   final int index;
   final ValueChanged<int> onSelect;
+  final VoidCallback onAdd;
 
   static const _items = [
     (Icons.checklist_outlined, Icons.checklist, 'Tasks'),
     (Icons.calendar_month_outlined, Icons.calendar_month, 'Calendar'),
     (Icons.cake_outlined, Icons.cake, 'Events'),
+    (Icons.insights_outlined, Icons.insights, 'Habits'),
   ];
+
+  Widget _tab(int i) => Expanded(
+        child: _NavItem(
+          icon: index == i ? _items[i].$2 : _items[i].$1,
+          label: _items[i].$3,
+          selected: index == i,
+          onTap: () => onSelect(i),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
     final pal = context.pal;
+    final scheme = Theme.of(context).colorScheme;
+    final dark = pal.brightness == Brightness.dark;
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
         child: Container(
-          height: 64,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          height: 72,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
           decoration: BoxDecoration(
             color: pal.surface,
-            borderRadius: BorderRadius.circular(32),
-            border: Border.all(color: pal.muted.withAlpha(46)),
+            borderRadius: BorderRadius.circular(36),
+            border: Border.all(color: pal.muted.withAlpha(dark ? 40 : 16)),
             boxShadow: [
               BoxShadow(
-                color: Colors.black
-                    .withAlpha(pal.brightness == Brightness.dark ? 90 : 30),
-                blurRadius: 18,
-                offset: const Offset(0, 6),
+                color: Colors.black.withAlpha(dark ? 100 : 28),
+                blurRadius: 22,
+                offset: const Offset(0, 8),
               ),
             ],
           ),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              for (var i = 0; i < _items.length; i++)
-                _NavItem(
-                  icon: index == i ? _items[i].$2 : _items[i].$1,
-                  label: _items[i].$3,
-                  selected: index == i,
-                  onTap: () => onSelect(i),
+              _tab(0),
+              _tab(1),
+              // The big round "new" button, exactly in the middle.
+              GestureDetector(
+                onTap: onAdd,
+                child: Container(
+                  width: 54,
+                  height: 54,
+                  margin: const EdgeInsets.symmetric(horizontal: 6),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: scheme.onSurface,
+                    boxShadow: [
+                      BoxShadow(
+                        color: scheme.onSurface.withAlpha(dark ? 50 : 70),
+                        blurRadius: 14,
+                        offset: const Offset(0, 5),
+                      ),
+                    ],
+                  ),
+                  child: Icon(Icons.add, size: 30, color: scheme.surface),
                 ),
+              ),
+              _tab(2),
+              _tab(3),
             ],
           ),
         ),
@@ -141,40 +194,34 @@ class _NavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pal = context.pal;
+    final color = selected ? pal.accent : pal.muted;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOutCubic,
-        padding:
-            EdgeInsets.symmetric(horizontal: selected ? 18 : 14, vertical: 10),
-        decoration: BoxDecoration(
-          color: selected ? pal.accentSoft : Colors.transparent,
-          borderRadius: BorderRadius.circular(24),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, color: selected ? pal.accent : pal.muted),
-            AnimatedSize(
-              duration: const Duration(milliseconds: 250),
-              curve: Curves.easeOutCubic,
-              child: selected
-                  ? Padding(
-                      padding: const EdgeInsets.only(left: 8),
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          color: pal.accent,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    )
-                  : const SizedBox.shrink(),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOutCubic,
+            padding: EdgeInsets.symmetric(horizontal: selected ? 14 : 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: selected ? pal.accentSoft : Colors.transparent,
+              borderRadius: BorderRadius.circular(16),
             ),
-          ],
-        ),
+            child: Icon(icon, size: 24, color: color),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: color,
+            ),
+          ),
+        ],
       ),
     );
   }

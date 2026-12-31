@@ -8,10 +8,18 @@ import '../../../services/habit_stats.dart';
 
 /// Month grid: blue = completed, red = missed, outlined = today.
 class HabitCalendar extends StatefulWidget {
-  const HabitCalendar({super.key, required this.task, required this.records});
+  const HabitCalendar({
+    super.key,
+    required this.task,
+    required this.records,
+    this.onDayTap,
+  });
 
   final Task task;
   final Map<String, DayRecord> records;
+
+  /// Called when a day (today or earlier) is tapped.
+  final ValueChanged<DateTime>? onDayTap;
 
   @override
   State<HabitCalendar> createState() => _HabitCalendarState();
@@ -44,7 +52,19 @@ class _HabitCalendarState extends State<HabitCalendar> {
           day: day,
           status: statusOn(widget.task, widget.records,
               DateTime(_month.year, _month.month, day), today),
-          isToday: dateOnly(today) == DateTime(_month.year, _month.month, day),
+          isToday: dateOnly(today) ==
+              DateTime(_month.year, _month.month, day),
+          hasNote: (widget.records[recordKey(widget.task.id,
+                          DateTime(_month.year, _month.month, day))]
+                      ?.note ??
+                  '')
+              .isNotEmpty,
+          onTap: widget.onDayTap == null ||
+                  DateTime(_month.year, _month.month, day)
+                      .isAfter(dateOnly(today))
+              ? null
+              : () => widget.onDayTap!(
+                  DateTime(_month.year, _month.month, day)),
         ),
     ];
 
@@ -110,8 +130,12 @@ class _DayCell extends StatelessWidget {
     required this.day,
     required this.status,
     required this.isToday,
+    this.hasNote = false,
+    this.onTap,
   });
 
+  final bool hasNote;
+  final VoidCallback? onTap;
   final int day;
   final DayStatus status;
   final bool isToday;
@@ -120,29 +144,57 @@ class _DayCell extends StatelessWidget {
   Widget build(BuildContext context) {
     Color? fill;
     Color textColor = context.pal.muted;
+    // Normal day numbers follow the theme (dark text on light, light text on dark).
+    final normal = Theme.of(context).colorScheme.onSurface;
     switch (status) {
       case DayStatus.done:
         fill = context.pal.accent;
-        textColor = Colors.white;
+        // Opposite of the fill, so the number is always readable.
+        textColor = fill.computeLuminance() > 0.5
+            ? const Color(0xFF050505)
+            : Colors.white;
       case DayStatus.missed:
         fill = AppColors.missedSoft;
         textColor = AppColors.missed;
       case DayStatus.pending:
       case DayStatus.upcoming:
-        textColor = Colors.white;
+        textColor = normal;
       case DayStatus.none:
         break;
     }
 
-    return Container(
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Container(
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: fill,
         shape: BoxShape.circle,
-        border:
-            isToday ? Border.all(color: context.pal.accent, width: 1.5) : null,
+        border: isToday ? Border.all(color: context.pal.accent, width: 1.5) : null,
       ),
-      child: Text('$day', style: TextStyle(color: textColor)),
+      child: Text('$day',
+          style: TextStyle(
+              color: textColor,
+              fontWeight: status == DayStatus.done ? FontWeight.w700 : null)),
+    ),
+          if (hasNote)
+            Positioned(
+              bottom: 5,
+              child: Container(
+                width: 4,
+                height: 4,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: textColor,
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

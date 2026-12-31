@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/day_record.dart';
+import '../core/date_utils.dart';
 import '../models/task.dart';
 import 'services_provider.dart';
 
@@ -36,8 +37,25 @@ class RecordsNotifier extends Notifier<Map<String, DayRecord>> {
     final d = day ?? DateTime.now();
     final rec = recordOn(task.id, d);
     if (value && !task.allSubtasksDone(rec)) return;
-    await _put(
-        task.id, d, rec.copyWith(done: value, skipped: value ? false : null));
+    // Counted tasks: completing fills the counter; undoing takes one step back.
+    int? count;
+    if (task.isCounted) {
+      count = value
+          ? task.target
+          : (rec.count >= task.target ? task.target - 1 : rec.count);
+    }
+    await _put(task.id, d,
+        rec.copyWith(done: value, skipped: value ? false : null, count: count));
+  }
+
+  /// Counted tasks: sets today's count (0 … target). Reaching the target completes the day.
+  Future<void> setCount(Task task, int value, {DateTime? day}) async {
+    final d = day ?? DateTime.now();
+    final rec = recordOn(task.id, d);
+    final c = value.clamp(0, task.target).toInt();
+    final full = c >= task.target && task.allSubtasksDone(rec);
+    await _put(task.id, d,
+        rec.copyWith(count: c, done: full, skipped: full ? false : null));
   }
 
   /// "Miss today": the day counts as missed straight away. Undo with [value] false.
@@ -46,6 +64,26 @@ class RecordsNotifier extends Notifier<Map<String, DayRecord>> {
     final rec = recordOn(task.id, d);
     await _put(task.id, d,
         rec.copyWith(skipped: value, done: value ? false : rec.done));
+  }
+
+  /// Every record of one task (kept so a deleted task can be brought back).
+  Map<String, DayRecord> forTask(int taskId) {
+    final prefix = '${taskId}_';
+    return {
+      for (final e in state.entries)
+        if (e.key.startsWith(prefix)) e.key: e.value,
+    };
+  }
+
+  Future<void> restoreRecords(Map<String, DayRecord> records) async {
+    state = {...state, ...records};
+    await ref.read(storageProvider).saveRecords(state);
+  }
+
+  /// Note for one day ('' removes it).
+  Future<void> setNote(Task task, String text, {DateTime? day}) async {
+    final d = day ?? DateTime.now();
+    await _put(task.id, d, recordOn(task.id, d).copyWith(note: text.trim()));
   }
 
   Future<void> clearTask(int taskId) async {
@@ -60,5 +98,12 @@ class RecordsNotifier extends Notifier<Map<String, DayRecord>> {
   Future<void> _put(int taskId, DateTime day, DayRecord rec) async {
     state = {...state, recordKey(taskId, day): rec};
     await ref.read(storageProvider).saveRecords(state);
+    // Finished (or missed) today: a snooze still waiting must not ring any more.
+    if ((rec.done || rec.skipped) &&
+        dateOnly(day) == dateOnly(DateTime.now())) {
+      try {
+        await ref.read(alarmServiceProvider).cancelSnooze(taskId);
+      } catch (_) {}
+    }
   }
 }
